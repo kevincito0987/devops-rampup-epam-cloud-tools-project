@@ -3,7 +3,7 @@ FROM mcr.microsoft.com/devcontainers/base:bookworm
 
 LABEL org.opencontainers.image.title="epam-cloud-tools-dev" \
       org.opencontainers.image.description="Entorno DevContainer con Node.js, Terraform, Ansible y AWS CLI" \
-      org.opencontainers.image.version="1.2.0"
+      org.opencontainers.image.version="1.2.1"
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -69,10 +69,10 @@ ENV PIPX_HOME="/home/vscode/.local/share/pipx" \
     TF_PLUGIN_CACHE_DIR="/home/vscode/.terraform.d/plugin-cache" \
     PATH="/home/vscode/.local/bin:${PATH}"
 
-# Ansible más reciente + ansible-lint con pipx
+# Ansible más reciente + ansible-lint con sus binarios expuestos en PATH
 USER vscode
 RUN pipx install --include-deps ansible \
- && pipx inject ansible ansible-lint
+ && pipx inject --include-apps ansible ansible-lint
 
 WORKDIR /workspaces
 
