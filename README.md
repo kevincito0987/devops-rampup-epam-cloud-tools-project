@@ -1,97 +1,89 @@
-# DevOps Ramp-up Projects
+# 🎬 Movie Analyst — Cloud & DevOps Modernization
 
-Welcome to the Endava Bogotá DevOps Ramp Up site. DevOps has a wide variety of practices, tools and methodologies which enable us to be an important part of and agile delivery culture. Most of the DevOps practitioners are part of the Continuous Delivery Practice. More info on the practice can be found here:
+> **Infraestructura como Código (IaC), Automatización de Configuración y Modernización Full-Stack sobre AWS.**
 
-https://conf.endava.com/display/CDP/Continuous+Delivery+Practice
+Este repositorio contiene la implementación integral del proyecto **Cloud & DevOps Fundamentals**, abordado con un enfoque práctico y profesional: automatización de infraestructura en AWS con **Terraform**, aprovisionamiento y configuración mediante **Bastion Host + Ansible**, entorno containerizado con **DevContainer** y modernización del stack de la aplicación **Movie Analyst** (`UI`, `API` y base de datos gestionada en AWS).
 
-https://weblog.endava.com/continuous-delivery-initiative/introduction-to-cd/
+---
 
-This ramp-up is presented in challenges. Each challenge is chose to show new joiners the basics in some of the DevOps practices, and it is designed to help us use the same language after its completion. We are tool agnostics, so you can use any tool you like, but we do have a client base that need us to be proficient in some basic AWS concepts. They are ordered according our current view of projects necessities.
+## 🎯 Objetivos del Proyecto
 
+1. **Infraestructura Reproducible en AWS:** Definir y desplegar los recursos de red, cómputo y base de datos de forma declarativa con **Terraform**.
+2. **Automatización con Bastion Host y Ansible:** Configurar las instancias y desplegar los servicios de forma repetible y controlada utilizando un Bastion Host y playbooks/roles de **Ansible**.
+3. **Modernización Full-Stack:** Evolucionar la interfaz web con un stack moderno e impulsar la corrección y estabilidad de la API (`movie-analyst-api`) integrada a la base de datos.
+4. **Entorno de Desarrollo Estandarizado:** Contar con un entorno de trabajo consistente en **Debian 12 Bookworm** mediante **DevContainer**, evitando diferencias entre máquinas y manteniendo el equipo ligero.
+5. **Documentación Modular:** Mantener este `README.md` como visión general y delegar especificaciones profundas (arquitectura detallada, módulos IaC, inventarios/playbooks y decisiones de diseño) a carpetas y documentos Markdown dedicados.
 
+---
 
-## Challenges
+## 🛠️ Stack Tecnológico
 
-You are going to set up a Continuous Delivery pipeline for an application from scratch. In challenges 1 to 4, you will have to set up the Source Code Management tool and branching methodologies, set up cloud based environments for the application, gain experience with configuration management tools, and setting up Continuous Integration. All challenges are meant to use the same application.
+| Capa / Dominio | Tecnología | Propósito en el Proyecto |
+| :--- | :--- | :--- |
+| **Cloud Provider** | **AWS** (`VPC`, `EC2`, `RDS`, `IAM`, `Security Groups`) | Recursos de nube, red, instancias, Bastion Host y base de datos gestionada. |
+| **IaC** | **Terraform** | Definición y aprovisionamiento declarativo de la infraestructura en AWS. |
+| **Configuration Management** | **Ansible** + `ansible-lint` | Automatización de configuración y aprovisionamiento desde el Bastion Host. |
+| **CI/CD (Bajo Demanda)** | **Jenkins** (`jenkins/jenkins:lts-jdk21`) | Servicio opcional en `docker-compose.yml` para levantar solo cuando se requiera. |
+| **Frontend (UI)** | **React**, **TypeScript**, **Tailwind CSS** | Interfaz web modernizada tomando como base la plantilla visual de Figma. |
+| **Backend (API)** | **Node.js (LTS)**, **Express**, **MySQL** | Servicio backend con corrección de errores heredados y conexión a base de datos. |
+| **Base de Datos** | **MySQL (AWS RDS)** | Almacenamiento relacional de películas, críticos y reseñas. |
+| **Entorno DevOps** | **Docker**, **Docker Compose**, **VS Code DevContainers** | Contenedor base en Debian 12 Bookworm con herramientas de desarrollo y nube. |
+| **Control de Versiones** | **Git** & **GitHub** (`master` base / `main` desarrollo) | Gestión de versiones, ramas de trabajo y publicación de cambios. |
 
-Challenges 5 to 8 build upon your pipeline to include more practices. These ones are more open for you to choose the tool stack of your preference.
+---
 
+## 🎨 Diseño UI/UX & Referencia Visual
 
-### 0. Linux Basics
-This is an optional challenge and should be taken if you feel like refreshing your RHEL knowledge. Just finish this course for completion:
-https://www.edx.org/course/fundamentals-red-hat-enterprise-linux-red-hat-rh066x
+La interfaz del cliente web (`movie-analyst-ui`) se está modernizando utilizando **React**, **TypeScript** y **Tailwind CSS**, tomando como referencia esta plantilla de la comunidad de Figma:
 
+* **Template de Diseño:** [Movie & Series Website — Figma Community](https://www.figma.com/community/file/1345709891812866081/movie-series-website?q_id=a3f3cc6e-2506-415c-bedf-a8070616d99e)
 
-### 1. SCM: Set up git-flow
+Los detalles específicos de componentes, pantallas y decisiones visuales se documentarán en su carpeta y archivos Markdown correspondientes conforme avance la implementación.
 
-The objective of this challenge is to set up git-flow on a bitbucket repository. You will be provided with access to create the branch strategy you need.
+---
 
- - Clone the repo and create **n FIXME** branches
+## 🐳 Entorno de Desarrollo Containerizado
 
-```bash
-git clone https://[user]@bitbucket.endava.com/scm/bd/devops-rampup.git
+El repositorio cuenta con `.devcontainer/` y `docker-compose.yml` configurados sobre **Debian 12 Bookworm** con usuario `vscode`, cachés persistentes, medidas de seguridad (`cap_drop: [ALL]`, `no-new-privileges:true`) y sin Docker-in-Docker:
+
+* **`cloud-tools` (`epam-cloud-tools-dev`):** Incluye **Node.js LTS**, **Terraform**, **Ansible**, **ansible-lint**, **AWS CLI v2**, **Git**, **OpenSSH** y **jq**.
+* **`jenkins` (`epam-jenkins-ci`):** Configurado como servicio independiente en `docker-compose.yml` con volumen persistente (`jenkins-home`) para encenderlo o detenerlo bajo demanda sin saturar recursos en reposo.
+
+### Arranque Rápido
+1. Asegúrate de trabajar sobre la rama `main`:
+   ```bash
+   git checkout main
+   ```
+2. Abre el proyecto en **VS Code** y selecciona **Dev Containers: Reopen in Container**.
+3. Verifica las herramientas disponibles en la terminal del contenedor:
+   ```bash
+   node -v && npm -v && terraform version && ansible --version && ansible-lint --version && aws --version
+   ```
+
+---
+
+## 📂 Estructura del Proyecto
+
+```text
+devops-rampup-epam-cloud-tools-project/
+├── .devcontainer/
+│   ├── Dockerfile              # Imagen base Debian Bookworm + herramientas Cloud/DevOps
+│   └── devcontainer.json       # Configuración de VS Code y extensiones del entorno
+├── docker-compose.yml          # Definición de servicios (cloud-tools y jenkins bajo demanda)
+├── movie-analyst-api/          # Código del backend y correcciones sobre la base heredada
+├── movie-analyst-ui/           # Cliente web modernizado (React + TypeScript + Tailwind CSS)
+└── README.md                   # Visión general del proyecto y referencias principales
 ```
-To complete the challenge, create a branching strategy, provide a diagram of how the git flow works and the commands needed to interact to it for each actor in a software delivery team (developer, design lead, tester).
 
+A medida que avancemos, iremos incorporando las carpetas y archivos `.md` específicos para infraestructura (`Terraform`), automatización (`Ansible` / Bastion Host) y guías operativas.
 
-### 2. AWS
+---
 
-The objective of this challenge is to set up the environments on which the application will run.
+## 🌿 Estrategia de Ramas
 
-To complete this challenge, create the environments to run the application you cloned in the last environment.
+* **`master`:** Rama base de referencia del repositorio bifurcado.
+* **`main`:** Rama principal de desarrollo donde integramos los avances del entorno, la infraestructura, la automatización y la aplicación.
 
-There are 2 setups. Create at least the first one to complete the Challenge.
+---
 
-
-#### SetUp 1
-
-![alt text][logo]
-
-[logo]:AWSSetup3.png "First SetUp"
-
-Some of the steps needed:
- - Create an AWS account
- - Setup a custom VPC.
- - Create a public and a private VPC.
- - Create route tables.
- - Setup a connection to internet (Internet Gateway and NAT).
- - Create ACL ans SG's (Security).
- - Setup an EC2 instances.
-
-#### SetUp 2
-In case you already have some knowledge on AWS basics, this setup is meant to create a high availability architecture. This one is optional.
-  ![alt text][logo2]
-
- [logo2]:https://bitbucket.endava.com/projects/BD/repos/devops-rampup/raw/AWSSetup2.png?at=refs%2Fheads%2Fmaster "First SetUp"
-
-Additional steps for this setup.
-  - Setup an Elastic Load Balancer.
-  - Create a new subnet in a different availability zone.
-  - Set up a DMZ with a proxy server (Nginx is recommended).
-  - Use RDS service to create a read replica in one of the AZs.
-
-### 3. CI/CD
-
-To complete this challenge, create all the Jenkins jobs needed to automate CI/CD on the newly created environment. Check the application folders create separate repos and deploy them automatically every time there's a new change in the code repository. If you feel like using a different CI tool, please do!
-
-### 4. Infrastructure as a code
-
-To complete this challenge, choose tool and create the necessary scripts to automate the provisioning of the environments for the application.
-
-### 5. Configuration Management
-
-To complete this challenge, use any CM tool to automate the deployment of the application requirements in the newly created environment. See the 2 application folders in order to find out what are their dependencies. Some of the tools we use are Chef, Puppet, and Ansible.
-
-### 6. Monitoring
-To complete this challenge, define a tool stack, install and set up a monitoring strategy for the environments.
-
-### 7. Containerization
-To complete this challenge, create registry, dockerfiles and images for the installed apps.
-
-### 8. Orchestration and clustering
-
-To complete this challenge, choose a tool and create cluster for the app we've used.
-
-### 9. Showcase challenge
-
-If you still have time to spare, create your own challenge and show the rest of us the implementation of other DevOps dealings. Examples: Artifact Repository configuration, Test Automation Frameworks integration, Database deployment automation, packaging management automation, build scripting frameworks, release management tools, etc.
+> *"La verdadera ingeniería DevOps no consiste solo en hacer que el código funcione una vez, sino en diseñar sistemas resilientes, reproducibles y automatizados que puedan reconstruirse con confianza en cualquier momento."*
