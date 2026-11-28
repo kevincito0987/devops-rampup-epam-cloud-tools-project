@@ -1,0 +1,39 @@
+{
+  "name": "EPAM Cloud & Tools - DevContainer",
+  "dockerComposeFile": ["../docker-compose.yml"],
+  "service": "cloud-tools",
+  "workspaceFolder": "/workspaces/${localWorkspaceFolderBasename}",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "hashicorp.terraform",
+        "redhat.ansible",
+        "redhat.vscode-yaml",
+        "cweijan.vscode-mysql-client2",
+        "esbenp.prettier-vscode",
+        "vivaxy.vscode-conventional-commits",
+        "eamodio.gitlens"
+      ],
+      "settings": {
+        "terminal.integrated.defaultProfile.linux": "bash",
+        "editor.formatOnSave": true,
+        "[terraform]": {
+          "editor.defaultFormatter": "hashicorp.terraform"
+        },
+        "[terraform-vars]": {
+          "editor.defaultFormatter": "hashicorp.terraform"
+        },
+        "[yaml]": {
+          "editor.defaultFormatter": "redhat.vscode-yaml"
+        },
+        "ansible.validation.enabled": true,
+        "ansible.lint.enabled": true,
+        "files.exclude": {
+          "**/.terraform": true
+        }
+      }
+    }
+  },
+  "forwardPorts": [3000, 3030, 3306],
+  "remoteUser": "vscode"
+}

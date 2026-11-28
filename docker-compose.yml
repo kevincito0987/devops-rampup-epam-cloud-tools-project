@@ -1,0 +1,31 @@
+services:
+  cloud-tools:
+    build:
+      context: .
+      dockerfile: .devcontainer/Dockerfile
+    container_name: epam-cloud-tools-dev
+    volumes:
+      - .:/workspaces/devops-rampup-epam-cloud-tools-project:cached
+      - vscode-server:/home/vscode/.vscode-server
+      - terraform-plugin-cache:/home/vscode/.terraform.d/plugin-cache
+      - ansible-ssh:/home/vscode/.ssh
+      - aws-config:/home/vscode/.aws
+    working_dir: /workspaces/devops-rampup-epam-cloud-tools-project
+    command: sleep infinity
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - TZ=UTC
+      - ANSIBLE_HOST_KEY_CHECKING=False
+    user: vscode
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  vscode-server:
+  terraform-plugin-cache:
+  ansible-ssh:
+  aws-config:
