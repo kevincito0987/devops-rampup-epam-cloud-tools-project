@@ -24,8 +24,21 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  jenkins:
+    image: jenkins/jenkins:lts-jdk21
+    container_name: epam-jenkins-ci
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+      - "50000:50000"
+    volumes:
+      - jenkins-home:/var/jenkins_home
+    environment:
+      - TZ=America/Bogota
+
 volumes:
   vscode-server:
   terraform-plugin-cache:
   ansible-ssh:
   aws-config:
+  jenkins-home:
