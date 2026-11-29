@@ -4,9 +4,9 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-  "start": "NODE_ENV=development node index.js",
-  "test": "mocha",
-  "test:ci": "mocha --reporter mocha-junit-reporter --reporter-options mochaFile=./test-results/junit.xml"
+    "start": "NODE_ENV=development node index.js",
+    "test": "mocha",
+    "test:ci": "mocha --reporter mocha-junit-reporter --reporter-options mochaFile=./test-results/junit.xml"
   },
   "keywords": [],
   "author": "",
@@ -19,7 +19,6 @@
     }
   },
   "packageManager": "pnpm@12.23.0",
-  "type": "module",
   "dependencies": {
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
