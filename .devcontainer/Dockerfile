@@ -2,8 +2,8 @@
 FROM mcr.microsoft.com/devcontainers/base:bookworm
 
 LABEL org.opencontainers.image.title="epam-cloud-tools-dev" \
-      org.opencontainers.image.description="Entorno DevContainer con Node.js, Terraform, Ansible y AWS CLI" \
-      org.opencontainers.image.version="1.2.1"
+      org.opencontainers.image.description="Entorno DevContainer con Node.js, pnpm, Terraform, Ansible y AWS CLI" \
+      org.opencontainers.image.version="1.3.0"
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -27,10 +27,12 @@ RUN apt-get update \
  && apt-get clean \
  && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 
-# Node.js LTS
+# Node.js LTS + pnpm
 RUN curl -fsSL https://deb.nodesource.com/setup_lts.x | bash - \
  && apt-get update \
  && apt-get install -y --no-install-recommends nodejs \
+ && npm install -g pnpm@latest \
+ && npm cache clean --force \
  && apt-get clean \
  && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 
