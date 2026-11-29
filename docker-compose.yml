@@ -4,6 +4,9 @@ services:
       context: .
       dockerfile: .devcontainer/Dockerfile
     container_name: epam-cloud-tools-dev
+    ports:
+      - "3030:3030"
+      - "5173:5173"
     volumes:
       - .:/workspaces/devops-rampup-epam-cloud-tools-project:cached
       - vscode-server:/home/vscode/.vscode-server
