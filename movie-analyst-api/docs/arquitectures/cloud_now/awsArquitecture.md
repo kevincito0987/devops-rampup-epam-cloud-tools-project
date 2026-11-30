@@ -18,7 +18,7 @@ Esta arquitectura nace de la necesidad de pasar de esquemas de referencia estát
 
 ## 📊 Diagrama de Arquitectura Final
 
-![Diagrama de arquitectura AWS de Movie Analyst](https://i.imgur.com/PbQVURn.png)
+![Diagrama de arquitectura AWS de Movie Analyst](https://i.imgur.com/gvzcQI3.png)
 
 ---
 
