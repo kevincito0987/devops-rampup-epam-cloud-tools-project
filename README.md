@@ -117,7 +117,6 @@ devops-rampup-epam-cloud-tools-project/
 ├── docker-compose.yml          # Definición de servicios (cloud-tools y jenkins bajo demanda)
 ├── movie-analyst-api/          # Servicio backend (Node.js + Express + MySQL)
 ├── movie-analyst-ui/           # Cliente web modernizado (React + TypeScript + Vite + Tailwind + Axios)
-├── movie-analyst-db/           # Documentación del modelo ER (3FN) y scripts de base de datos
 ├── aws-architecture.md         # Arquitectura detallada en AWS, diagrama, flujos y control de costos
 └── README.md                   # Visión general del proyecto y referencias principales
 ```
