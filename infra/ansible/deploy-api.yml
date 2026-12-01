@@ -1,0 +1,96 @@
+---
+- name: Desplegar movie-analyst-api en EC2 API Host
+  hosts: api_hosts
+  become: true
+
+  vars:
+    repo_url: "https://github.com/kevincito0987/devops-rampup-epam-cloud-tools-project.git"
+    repo_branch: "main"
+    app_dir: "/opt/movie-analyst/repo"
+    api_subdir: "movie-analyst-api"
+    api_port: "3030"
+    db_host: "movie-analyst-lab-mysql.cn68ei6mqei2.us-east-2.rds.amazonaws.com"
+    db_port: "3306"
+    db_name: "movie_analyst_3fn"
+    db_user: "movie_admin"
+    db_password: "{{ lookup('env', 'TF_VAR_db_password') }}"
+    s3_bucket: "movie-analyst-lab-assets-85ee15"
+    aws_region: "us-east-2"
+
+  tasks:
+    - name: Instalar dependencias base (git, curl)
+      apt:
+        name:
+          - git
+          - curl
+          - ca-certificates
+        state: present
+        update_cache: true
+
+    - name: Verificar si Node.js esta instalado
+      command: node -v
+      register: node_check
+      failed_when: false
+      changed_when: false
+
+    - name: Instalar Node.js 20 LTS si no esta presente
+      shell: |
+        curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+        apt-get install -y nodejs
+      when: node_check.rc != 0
+
+    - name: Clonar o actualizar el repositorio desde GitHub
+      git:
+        repo: "{{ repo_url }}"
+        dest: "{{ app_dir }}"
+        version: "{{ repo_branch }}"
+        update: true
+
+    - name: Crear archivo .env para movie-analyst-api
+      copy:
+        dest: "{{ app_dir }}/{{ api_subdir }}/.env"
+        mode: "0600"
+        content: |
+          NODE_ENV=production
+          PORT={{ api_port }}
+          DB_HOST={{ db_host }}
+          DB_PORT={{ db_port }}
+          DB_NAME={{ db_name }}
+          DB_USER={{ db_user }}
+          DB_PASSWORD={{ db_password }}
+          USE_MOCK_DATA=true
+          AWS_REGION={{ aws_region }}
+          S3_BUCKET_NAME={{ s3_bucket }}
+
+    - name: Instalar dependencias de Node.js en movie-analyst-api
+      npm:
+        path: "{{ app_dir }}/{{ api_subdir }}"
+        ci: false
+
+    - name: Crear servicio systemd para movie-analyst-api
+      copy:
+        dest: /etc/systemd/system/movie-analyst-api.service
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Movie Analyst API (Node.js + Express)
+          After=network.target
+
+          [Service]
+          Type=simple
+          User=ubuntu
+          WorkingDirectory={{ app_dir }}/{{ api_subdir }}
+          EnvironmentFile={{ app_dir }}/{{ api_subdir }}/.env
+          ExecStart=/usr/bin/node src/index.js
+          Restart=always
+          RestartSec=5
+
+          [Install]
+          WantedBy=multi-user.target
+
+    - name: Recargar systemd y arrancar movie-analyst-api
+      systemd:
+        name: movie-analyst-api
+        daemon_reload: true
+        state: restarted
+        enabled: true

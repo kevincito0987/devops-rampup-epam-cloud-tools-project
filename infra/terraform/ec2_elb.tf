@@ -1,3 +1,9 @@
+variable "ssm_instance_profile_name" {
+  description = "Nombre de un Instance Profile existente con SSM (dejar vacio si no aplica)"
+  type        = string
+  default     = ""
+}
+
 data "aws_ami" "ubuntu_2204" {
   most_recent = true
   owners      = ["099720109477"] # Canonical
@@ -18,7 +24,8 @@ resource "aws_instance" "bastion" {
   instance_type               = var.ec2_instance_type
   subnet_id                   = aws_subnet.public_a.id
   vpc_security_group_ids      = [aws_security_group.bastion.id]
-  key_name                    = var.ec2_key_name != "" ? var.ec2_key_name : null
+  key_name                    = null
+  iam_instance_profile        = var.ssm_instance_profile_name != "" ? var.ssm_instance_profile_name : null
   associate_public_ip_address = true
 
   tags = {
@@ -32,7 +39,8 @@ resource "aws_instance" "api_host" {
   instance_type          = var.ec2_instance_type
   subnet_id              = aws_subnet.private_a.id
   vpc_security_group_ids = [aws_security_group.api_backend.id]
-  key_name               = var.ec2_key_name != "" ? var.ec2_key_name : null
+  key_name               = null
+  iam_instance_profile   = var.ssm_instance_profile_name != "" ? var.ssm_instance_profile_name : null
 
   tags = {
     Name = "${var.project_name}-${var.environment}-api-host"
@@ -45,7 +53,8 @@ resource "aws_instance" "app_host" {
   instance_type          = var.ec2_instance_type
   subnet_id              = aws_subnet.private_b.id
   vpc_security_group_ids = [aws_security_group.app_host.id]
-  key_name               = var.ec2_key_name != "" ? var.ec2_key_name : null
+  key_name               = null
+  iam_instance_profile   = var.ssm_instance_profile_name != "" ? var.ssm_instance_profile_name : null
 
   tags = {
     Name = "${var.project_name}-${var.environment}-app-host"
