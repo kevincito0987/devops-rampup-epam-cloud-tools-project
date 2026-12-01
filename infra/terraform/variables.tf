@@ -70,3 +70,33 @@ variable "db_engine_version" {
   type        = string
   default     = "8.0"
 }
+
+variable "ssh_allowed_cidr" {
+  description = "CIDR permitido para SSH al Bastion (ej. 181.x.x.x/32)"
+  type        = string
+  default     = "0.0.0.0/0"
+}
+
+variable "ec2_key_name" {
+  description = "Nombre del Key Pair existente en AWS EC2 (us-east-2) para SSH"
+  type        = string
+  default     = ""
+}
+
+variable "ec2_instance_type" {
+  description = "Tipo de instancia EC2 austero para cuidar créditos"
+  type        = string
+  default     = "t3.micro"
+}
+
+variable "api_port" {
+  description = "Puerto interno donde escucha movie-analyst-api"
+  type        = number
+  default     = 3030
+}
+
+variable "app_port" {
+  description = "Puerto interno donde escucha movie-analyst-ui"
+  type        = number
+  default     = 5173
+}
