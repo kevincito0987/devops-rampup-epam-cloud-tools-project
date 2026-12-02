@@ -1,0 +1,326 @@
+const bcrypt = require('bcrypt');
+const jwt = require('jsonwebtoken');
+const { pool } = require('../config/db');
+const { UserModel } = require('../models/userModel');
+
+const SALT_ROUNDS = 10;
+const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret-change-in-prod';
+
+async function attachPublicationsToUsers(userRows) {
+  if (!userRows.length) return [];
+
+  const userIds = userRows.map((u) => u.id);
+  const placeholders = userIds.map(() => '?').join(',');
+
+  const [pubs] = await pool.query(
+    `SELECT id, name, website_url, avatar_url, created_by
+     FROM publications
+     WHERE created_by IN (${placeholders})
+     ORDER BY id ASC`,
+    userIds
+  );
+
+  const pubsByUser = new Map();
+  for (const pub of pubs) {
+    if (!pubsByUser.has(pub.created_by)) {
+      pubsByUser.set(pub.created_by, []);
+    }
+    pubsByUser.get(pub.created_by).push({
+      id: pub.id,
+      name: pub.name,
+      website_url: pub.website_url,
+      avatar_url: pub.avatar_url,
+    });
+  }
+
+  return userRows.map((u) => ({
+    ...u,
+    publications: pubsByUser.get(u.id) || [],
+  }));
+}
+
+async function login(req, res, next) {
+  try {
+    const { email, password } = req.body;
+
+    if (!email || !password) {
+      return res.status(400).json({ message: 'Email and password are required' });
+    }
+
+    const [rows] = await pool.query(
+      `SELECT id, email, password_hash, display_name, role, is_active, created_at, updated_at
+       FROM users
+       WHERE email = ?
+       LIMIT 1`,
+      [email.trim().toLowerCase()]
+    );
+
+    if (!rows.length) {
+      return res.status(401).json({ message: 'Invalid credentials' });
+    }
+
+    const user = new UserModel(rows[0]);
+
+    if (!user.is_active) {
+      return res.status(403).json({ message: 'User account is inactive' });
+    }
+
+    const validPassword = await bcrypt.compare(password, user.password_hash);
+    if (!validPassword) {
+      return res.status(401).json({ message: 'Invalid credentials' });
+    }
+
+    const token = jwt.sign(
+      { sub: user.id, email: user.email, role: user.role },
+      JWT_SECRET,
+      { expiresIn: '24h' }
+    );
+
+    return res.status(200).json({
+      token,
+      user: user.toSafeJSON(),
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function getMe(req, res, next) {
+  try {
+    const [rows] = await pool.query(
+      `SELECT id, email, display_name, role, is_active, created_at, updated_at
+       FROM users
+       WHERE id = ?
+       LIMIT 1`,
+      [req.user.id]
+    );
+
+    if (!rows.length) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    const [enriched] = await attachPublicationsToUsers(rows);
+    return res.status(200).json({ data: enriched });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function searchUsers(req, res, next) {
+  try {
+    const nameQuery = (req.query.name || '').trim();
+
+    const [rows] = await pool.query(
+      `SELECT
+         u.id,
+         u.display_name,
+         u.email,
+         (
+           SELECT p.avatar_url
+           FROM publications p
+           WHERE p.created_by = u.id AND p.avatar_url IS NOT NULL
+           ORDER BY p.id ASC
+           LIMIT 1
+         ) AS avatar_url
+       FROM users u
+       WHERE u.is_active = TRUE
+         AND (? = '' OR u.display_name LIKE ?)
+       ORDER BY u.display_name ASC`,
+      [nameQuery, `%${nameQuery}%`]
+    );
+
+    const data = await attachPublicationsToUsers(rows);
+    return res.status(200).json({
+      count: data.length,
+      data,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function listUsers(req, res, next) {
+  try {
+    if (req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'Forbidden: admin access required' });
+    }
+
+    const [rows] = await pool.query(
+      `SELECT id, email, display_name, role, is_active, created_at, updated_at
+       FROM users
+       ORDER BY id ASC`
+    );
+
+    const data = rows.map((r) => new UserModel(r).toSafeJSON());
+    return res.status(200).json({ count: data.length, data });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function getUserById(req, res, next) {
+  try {
+    const targetId = Number(req.params.id);
+    if (!Number.isInteger(targetId) || targetId <= 0) {
+      return res.status(400).json({ message: 'Invalid user id' });
+    }
+
+    if (req.user.role !== 'admin' && req.user.id !== targetId) {
+      return res.status(403).json({ message: 'Forbidden' });
+    }
+
+    const [rows] = await pool.query(
+      `SELECT id, email, display_name, role, is_active, created_at, updated_at
+       FROM users
+       WHERE id = ?
+       LIMIT 1`,
+      [targetId]
+    );
+
+    if (!rows.length) {
+      return res.status(404).json({ message: `User with id ${targetId} not found` });
+    }
+
+    const [enriched] = await attachPublicationsToUsers(rows);
+    return res.status(200).json({ data: enriched });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function createUser(req, res, next) {
+  try {
+    if (req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'Forbidden: admin access required' });
+    }
+
+    const { email, password, display_name, role = 'user', is_active = true } = req.body;
+    if (!email || !password || !display_name) {
+      return res.status(400).json({
+        message: 'email, password and display_name are required',
+      });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+    const [existing] = await pool.query(
+      'SELECT id FROM users WHERE email = ? LIMIT 1',
+      [normalizedEmail]
+    );
+    if (existing.length) {
+      return res.status(409).json({ message: 'Email already exists' });
+    }
+
+    const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
+    const [result] = await pool.query(
+      `INSERT INTO users (email, password_hash, display_name, role, is_active)
+       VALUES (?, ?, ?, ?, ?)`,
+      [normalizedEmail, passwordHash, display_name.trim(), role, Boolean(is_active)]
+    );
+
+    const [createdRows] = await pool.query(
+      `SELECT id, email, display_name, role, is_active, created_at, updated_at
+       FROM users
+       WHERE id = ?`,
+      [result.insertId]
+    );
+
+    return res.status(201).json({
+      data: new UserModel(createdRows[0]).toSafeJSON(),
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function updateUser(req, res, next) {
+  try {
+    const targetId = req.params.id === 'me' ? req.user.id : Number(req.params.id);
+    if (!Number.isInteger(targetId) || targetId <= 0) {
+      return res.status(400).json({ message: 'Invalid user id' });
+    }
+
+    const isAdmin = req.user.role === 'admin';
+    if (!isAdmin && req.user.id !== targetId) {
+      return res.status(403).json({ message: 'You can only update your own profile' });
+    }
+
+    const [existingRows] = await pool.query(
+      `SELECT id, email, password_hash, display_name, role, is_active
+       FROM users
+       WHERE id = ?
+       LIMIT 1`,
+      [targetId]
+    );
+    if (!existingRows.length) {
+      return res.status(404).json({ message: `User with id ${targetId} not found` });
+    }
+
+    const current = existingRows[0];
+    const nextEmail = req.body.email ? req.body.email.trim().toLowerCase() : current.email;
+    const nextDisplayName = req.body.display_name ? req.body.display_name.trim() : current.display_name;
+    const nextPasswordHash = req.body.password
+      ? await bcrypt.hash(req.body.password, SALT_ROUNDS)
+      : current.password_hash;
+
+    // Solo admin puede cambiar role o is_active
+    const nextRole = isAdmin && req.body.role ? req.body.role : current.role;
+    const nextIsActive =
+      isAdmin && typeof req.body.is_active === 'boolean'
+        ? req.body.is_active
+        : current.is_active;
+
+    await pool.query(
+      `UPDATE users
+       SET email = ?, password_hash = ?, display_name = ?, role = ?, is_active = ?
+       WHERE id = ?`,
+      [nextEmail, nextPasswordHash, nextDisplayName, nextRole, nextIsActive, targetId]
+    );
+
+    const [updatedRows] = await pool.query(
+      `SELECT id, email, display_name, role, is_active, created_at, updated_at
+       FROM users
+       WHERE id = ?`,
+      [targetId]
+    );
+
+    return res.status(200).json({
+      data: new UserModel(updatedRows[0]).toSafeJSON(),
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function deleteUser(req, res, next) {
+  try {
+    const targetId = req.params.id === 'me' ? req.user.id : Number(req.params.id);
+    if (!Number.isInteger(targetId) || targetId <= 0) {
+      return res.status(400).json({ message: 'Invalid user id' });
+    }
+
+    const isAdmin = req.user.role === 'admin';
+    if (!isAdmin && req.user.id !== targetId) {
+      return res.status(403).json({ message: 'You can only delete your own account' });
+    }
+
+    const [result] = await pool.query('DELETE FROM users WHERE id = ?', [targetId]);
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ message: `User with id ${targetId} not found` });
+    }
+
+    return res.status(200).json({ message: 'User deleted successfully' });
+  } catch (error) {
+    next(error);
+  }
+}
+
+module.exports = {
+  login,
+  getMe,
+  searchUsers,
+  listUsers,
+  getUserById,
+  createUser,
+  updateUser,
+  deleteUser,
+};

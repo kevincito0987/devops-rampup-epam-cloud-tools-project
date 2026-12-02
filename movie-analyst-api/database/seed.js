@@ -1,21 +1,22 @@
 require('dotenv').config();
-const crypto = require('crypto');
+const bcrypt = require('bcrypt');
 const { pool } = require('../config/db');
 
+const SALT_ROUNDS = 10;
+
 function hashPassword(plain) {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(plain, salt, 64).toString('hex');
-  return `${salt}:${derived}`;
+  return bcrypt.hashSync(plain, SALT_ROUNDS);
 }
 
 async function getOrCreateUser(conn, { email, password, displayName, role, isActive = true }) {
-  const [rows] = await conn.query('SELECT id FROM users WHERE email = ? LIMIT 1', [email]);
+  const normalizedEmail = email.trim().toLowerCase();
+  const [rows] = await conn.query('SELECT id FROM users WHERE email = ? LIMIT 1', [normalizedEmail]);
   if (rows.length > 0) return rows[0].id;
 
   const [res] = await conn.query(
     `INSERT INTO users (email, password_hash, display_name, role, is_active)
      VALUES (?, ?, ?, ?, ?)`,
-    [email, hashPassword(password), displayName, role, isActive]
+    [normalizedEmail, hashPassword(password), displayName, role, isActive]
   );
   return res.insertId;
 }
@@ -97,6 +98,7 @@ async function runSeed() {
   try {
     await conn.beginTransaction();
 
+    // 1. Admin
     const adminId = await getOrCreateUser(conn, {
       email: 'kevin.admin@movieanalyst.local',
       password: 'ChangeMeAdmin123!',
@@ -105,11 +107,29 @@ async function runSeed() {
       isActive: true,
     });
 
+    // 2. Analyst
+    const analystId = await getOrCreateUser(conn, {
+      email: 'elena.analyst@movieanalyst.local',
+      password: 'ChangeMeAnalyst123!',
+      displayName: 'Elena Rojas',
+      role: 'analyst',
+      isActive: true,
+    });
+
+    // 3. Standard User
+    await getOrCreateUser(conn, {
+      email: 'carlos.user@movieanalyst.local',
+      password: 'ChangeMeUser123!',
+      displayName: 'Carlos Mendez',
+      role: 'user',
+      isActive: true,
+    });
+
     const cineRadarId = await getOrCreatePublication(conn, {
       name: 'CineRadar',
       websiteUrl: 'https://cineradar.example.com',
       avatarUrl: 'https://cineradar.example.com/assets/avatar.png',
-      createdBy: adminId,
+      createdBy: analystId,
     });
 
     const elenaId = await getOrCreateReviewer(conn, {
@@ -140,11 +160,11 @@ async function runSeed() {
       score: 92,
       reviewUrl: 'https://cineradar.example.com/reviews/dune-part-two',
       comment: 'Escala épica, diseño sonoro sobresaliente y dirección sólida.',
-      createdBy: adminId,
+      createdBy: analystId,
     });
 
     await conn.commit();
-    console.log('Seed 3FN completado con éxito.');
+    console.log('Seed 3FN completado con éxito (3 usuarios creados/verificados).');
   } catch (err) {
     await conn.rollback();
     console.error('Error ejecutando el seed 3FN:', err);
