@@ -6,7 +6,7 @@ const movieController = require('../controllers/movieController');
  * @openapi
  * /api/movies:
  *   get:
- *     summary: Obtiene la lista de películas y reseñas
+ *     summary: Obtiene el catálogo de películas normalizado (3FN) con métricas de reseñas
  *     tags:
  *       - Movies
  *     responses:
@@ -19,7 +19,7 @@ router.get('/', movieController.listMovies);
  * @openapi
  * /api/movies/{id}:
  *   get:
- *     summary: Obtiene una película por su ID
+ *     summary: Obtiene una película por su ID junto con fuentes de visualización y reseñas
  *     tags:
  *       - Movies
  *     parameters:
@@ -31,6 +31,8 @@ router.get('/', movieController.listMovies);
  *     responses:
  *       200:
  *         description: Película encontrada
+ *       400:
+ *         description: ID inválido
  *       404:
  *         description: Película no encontrada
  */
