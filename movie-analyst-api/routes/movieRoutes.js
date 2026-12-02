@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const movieController = require('../controllers/movieController');
+const { authenticateToken } = require('../middlewares/authMiddleware');
 
 /**
  * @openapi
@@ -9,11 +10,15 @@ const movieController = require('../controllers/movieController');
  *     summary: Obtiene el catálogo de películas normalizado (3FN) con métricas de reseñas
  *     tags:
  *       - Movies
+ *     security:
+ *       - bearerAuth: []
  *     responses:
  *       200:
  *         description: Lista obtenida correctamente
+ *       401:
+ *         description: Token faltante o inválido
  */
-router.get('/', movieController.listMovies);
+router.get('/', authenticateToken, movieController.listMovies);
 
 /**
  * @openapi
@@ -22,6 +27,8 @@ router.get('/', movieController.listMovies);
  *     summary: Obtiene una película por su ID junto con fuentes de visualización y reseñas
  *     tags:
  *       - Movies
+ *     security:
+ *       - bearerAuth: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -33,9 +40,11 @@ router.get('/', movieController.listMovies);
  *         description: Película encontrada
  *       400:
  *         description: ID inválido
+ *       401:
+ *         description: Token faltante o inválido
  *       404:
  *         description: Película no encontrada
  */
-router.get('/:id', movieController.findMovieById);
+router.get('/:id', authenticateToken, movieController.findMovieById);
 
 module.exports = router;
