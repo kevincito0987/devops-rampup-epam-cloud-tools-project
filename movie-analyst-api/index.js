@@ -8,6 +8,8 @@ const swaggerSpec = require('./config/swagger');
 const movieRoutes = require('./routes/movieRoutes');
 const userRoutes = require('./routes/userRoutes');
 const publicationRoutes = require('./routes/publicationRoutes');
+const reviewerRoutes = require('./routes/reviewerRoutes');
+const reviewRoutes = require('./routes/reviewRoutes');
 const { notFoundHandler, errorHandler } = require('./middlewares/errorHandler');
 
 const app = express();
@@ -34,6 +36,8 @@ app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 app.use('/api/movies', movieRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/publications', publicationRoutes);
+app.use('/api/reviewers', reviewerRoutes);
+app.use('/api/reviews', reviewRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
