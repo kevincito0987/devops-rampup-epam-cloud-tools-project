@@ -12,6 +12,29 @@ function normalizeOptionalUrl(value) {
   return String(value).trim();
 }
 
+function formatPublicationWithCreator(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    website_url: row.website_url,
+    avatar_url: row.avatar_url,
+    created_by: row.created_by,
+    creator_name: row.creator_name || null,
+    creator_avatar_url: row.creator_avatar_url || null,
+    creator: row.created_by
+      ? {
+          id: row.created_by,
+          display_name: row.creator_name,
+          email: row.creator_email,
+          role: row.creator_role,
+          avatar_url: row.creator_avatar_url || null,
+        }
+      : null,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+}
+
 async function listPublications(req, res, next) {
   try {
     const nameFilter = (req.query.name || '').trim();
@@ -44,6 +67,15 @@ async function listPublications(req, res, next) {
          p.avatar_url,
          p.created_by,
          u.display_name AS creator_name,
+         u.email AS creator_email,
+         u.role AS creator_role,
+         (
+           SELECT p2.avatar_url
+           FROM publications p2
+           WHERE p2.created_by = u.id AND p2.avatar_url IS NOT NULL
+           ORDER BY p2.id ASC
+           LIMIT 1
+         ) AS creator_avatar_url,
          p.created_at,
          p.updated_at
        FROM publications p
@@ -53,9 +85,11 @@ async function listPublications(req, res, next) {
       params
     );
 
+    const data = rows.map(formatPublicationWithCreator);
+
     return res.status(200).json({
-      count: rows.length,
-      data: rows,
+      count: data.length,
+      data,
     });
   } catch (error) {
     next(error);
@@ -77,6 +111,15 @@ async function getPublicationById(req, res, next) {
          p.avatar_url,
          p.created_by,
          u.display_name AS creator_name,
+         u.email AS creator_email,
+         u.role AS creator_role,
+         (
+           SELECT p2.avatar_url
+           FROM publications p2
+           WHERE p2.created_by = u.id AND p2.avatar_url IS NOT NULL
+           ORDER BY p2.id ASC
+           LIMIT 1
+         ) AS creator_avatar_url,
          p.created_at,
          p.updated_at
        FROM publications p
@@ -90,7 +133,9 @@ async function getPublicationById(req, res, next) {
       return res.status(404).json({ message: `Publication with id ${publicationId} not found` });
     }
 
-    return res.status(200).json({ data: rows[0] });
+    return res.status(200).json({
+      data: formatPublicationWithCreator(rows[0]),
+    });
   } catch (error) {
     next(error);
   }
@@ -213,13 +258,14 @@ async function updatePublication(req, res, next) {
 }
 
 async function deletePublication(req, res, next) {
+  const conn = await pool.getConnection();
   try {
     const publicationId = parsePositiveInt(req.params.id);
     if (!publicationId) {
       return res.status(400).json({ message: 'Invalid publication id' });
     }
 
-    const [existingRows] = await pool.query(
+    const [existingRows] = await conn.query(
       'SELECT id, created_by FROM publications WHERE id = ? LIMIT 1',
       [publicationId]
     );
@@ -235,11 +281,32 @@ async function deletePublication(req, res, next) {
       });
     }
 
-    await pool.query('DELETE FROM publications WHERE id = ?', [publicationId]);
+    await conn.beginTransaction();
+
+    await conn.query('DELETE FROM publications WHERE id = ?', [publicationId]);
+
+    // Limpieza de huecos de ID solo cuando se elimina una publicación
+    await conn.query('SET FOREIGN_KEY_CHECKS = 0');
+    await conn.query(
+      'UPDATE publications SET id = id - 1 WHERE id > ? ORDER BY id ASC',
+      [publicationId]
+    );
+    await conn.query('ALTER TABLE publications AUTO_INCREMENT = 1');
+    await conn.query('SET FOREIGN_KEY_CHECKS = 1');
+
+    await conn.commit();
 
     return res.status(200).json({ message: 'Publication deleted successfully' });
   } catch (error) {
+    try {
+      await conn.query('SET FOREIGN_KEY_CHECKS = 1');
+      await conn.rollback();
+    } catch (_) {
+      // Ignorar errores secundarios si ya falló la conexión
+    }
     next(error);
+  } finally {
+    conn.release();
   }
 }
 
