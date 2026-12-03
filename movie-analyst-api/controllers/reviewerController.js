@@ -61,7 +61,7 @@ async function attachReviewsToReviewers(reviewerRows) {
 
 async function listReviewers(req, res, next) {
   try {
-    const nameFilter = (req.query.name || '').trim();
+    const nameFilter = (req.query.name || '').trim().toLowerCase();
     const publicationIdFilter = req.query.publication_id
       ? parsePositiveInt(req.query.publication_id)
       : null;
@@ -74,8 +74,14 @@ async function listReviewers(req, res, next) {
     const params = [];
 
     if (nameFilter) {
-      conditions.push('r.name LIKE ?');
-      params.push(`%${nameFilter}%`);
+      conditions.push(
+        `(LOWER(r.name) LIKE ? OR EXISTS (
+          SELECT 1 FROM users u
+          WHERE LOWER(u.display_name) LIKE ?
+            AND u.display_name = r.name
+        ))`
+      );
+      params.push(`%${nameFilter}%`, `%${nameFilter}%`);
     }
 
     if (publicationIdFilter) {
