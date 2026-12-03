@@ -5,6 +5,7 @@ const { UserModel } = require('../models/userModel');
 
 const SALT_ROUNDS = 10;
 const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret-change-in-prod';
+const ALLOWED_USER_ROLES = ['user', 'analyst'];
 
 async function attachPublicationsToUsers(userRows) {
   if (!userRows.length) return [];
@@ -37,6 +38,15 @@ async function attachPublicationsToUsers(userRows) {
     ...u,
     publications: pubsByUser.get(u.id) || [],
   }));
+}
+
+function resolveTargetUserId(req) {
+  const rawParam = req.params.id;
+  if (rawParam === undefined || rawParam === 'me') {
+    return Number(req.user.id);
+  }
+  const parsed = Number(rawParam);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
 }
 
 async function login(req, res, next) {
@@ -160,8 +170,8 @@ async function listUsers(req, res, next) {
 
 async function getUserById(req, res, next) {
   try {
-    const targetId = Number(req.params.id);
-    if (!Number.isInteger(targetId) || targetId <= 0) {
+    const targetId = resolveTargetUserId(req);
+    if (!targetId) {
       return res.status(400).json({ message: 'Invalid user id' });
     }
 
@@ -190,14 +200,18 @@ async function getUserById(req, res, next) {
 
 async function createUser(req, res, next) {
   try {
-    if (req.user.role !== 'admin') {
-      return res.status(403).json({ message: 'Forbidden: admin access required' });
-    }
-
     const { email, password, display_name, role = 'user', is_active = true } = req.body;
+
     if (!email || !password || !display_name) {
       return res.status(400).json({
         message: 'email, password and display_name are required',
+      });
+    }
+
+    const normalizedRole = String(role).trim().toLowerCase();
+    if (!ALLOWED_USER_ROLES.includes(normalizedRole)) {
+      return res.status(400).json({
+        message: "Invalid role. Only 'user' or 'analyst' can be selected",
       });
     }
 
@@ -214,7 +228,13 @@ async function createUser(req, res, next) {
     const [result] = await pool.query(
       `INSERT INTO users (email, password_hash, display_name, role, is_active)
        VALUES (?, ?, ?, ?, ?)`,
-      [normalizedEmail, passwordHash, display_name.trim(), role, Boolean(is_active)]
+      [
+        normalizedEmail,
+        passwordHash,
+        display_name.trim(),
+        normalizedRole,
+        req.user?.role === 'admin' ? Boolean(is_active) : true,
+      ]
     );
 
     const [createdRows] = await pool.query(
@@ -234,8 +254,8 @@ async function createUser(req, res, next) {
 
 async function updateUser(req, res, next) {
   try {
-    const targetId = req.params.id === 'me' ? req.user.id : Number(req.params.id);
-    if (!Number.isInteger(targetId) || targetId <= 0) {
+    const targetId = resolveTargetUserId(req);
+    if (!targetId) {
       return res.status(400).json({ message: 'Invalid user id' });
     }
 
@@ -257,13 +277,35 @@ async function updateUser(req, res, next) {
 
     const current = existingRows[0];
     const nextEmail = req.body.email ? req.body.email.trim().toLowerCase() : current.email;
-    const nextDisplayName = req.body.display_name ? req.body.display_name.trim() : current.display_name;
+
+    if (nextEmail !== current.email) {
+      const [emailTaken] = await pool.query(
+        'SELECT id FROM users WHERE email = ? AND id <> ? LIMIT 1',
+        [nextEmail, targetId]
+      );
+      if (emailTaken.length) {
+        return res.status(409).json({ message: 'Email already in use' });
+      }
+    }
+
+    const nextDisplayName = req.body.display_name
+      ? req.body.display_name.trim()
+      : current.display_name;
     const nextPasswordHash = req.body.password
       ? await bcrypt.hash(req.body.password, SALT_ROUNDS)
       : current.password_hash;
 
-    // Solo admin puede cambiar role o is_active
-    const nextRole = isAdmin && req.body.role ? req.body.role : current.role;
+    let nextRole = current.role;
+    if (isAdmin && req.body.role) {
+      const requestedRole = String(req.body.role).trim().toLowerCase();
+      if (!ALLOWED_USER_ROLES.includes(requestedRole)) {
+        return res.status(400).json({
+          message: "Invalid role. Only 'user' or 'analyst' are allowed",
+        });
+      }
+      nextRole = requestedRole;
+    }
+
     const nextIsActive =
       isAdmin && typeof req.body.is_active === 'boolean'
         ? req.body.is_active
@@ -293,8 +335,8 @@ async function updateUser(req, res, next) {
 
 async function deleteUser(req, res, next) {
   try {
-    const targetId = req.params.id === 'me' ? req.user.id : Number(req.params.id);
-    if (!Number.isInteger(targetId) || targetId <= 0) {
+    const targetId = resolveTargetUserId(req);
+    if (!targetId) {
       return res.status(400).json({ message: 'Invalid user id' });
     }
 

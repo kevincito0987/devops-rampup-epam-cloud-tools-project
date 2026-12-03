@@ -46,11 +46,9 @@ const { authenticateToken } = require('../middlewares/authMiddleware');
  *           example: Mateo Silva
  *         role:
  *           type: string
- *           enum: [admin, analyst, user]
+ *           enum: [user, analyst]
+ *           default: user
  *           example: user
- *         is_active:
- *           type: boolean
- *           example: true
  *     UserUpdateRequest:
  *       type: object
  *       properties:
@@ -64,7 +62,7 @@ const { authenticateToken } = require('../middlewares/authMiddleware');
  *           type: string
  *         role:
  *           type: string
- *           enum: [admin, analyst, user]
+ *           enum: [user, analyst]
  *         is_active:
  *           type: boolean
  */
@@ -123,8 +121,12 @@ router.post('/login', userController.login);
  *     responses:
  *       200:
  *         description: Perfil actualizado
+ *       400:
+ *         description: Datos o rol inválidos
  *       401:
  *         description: Token faltante o inválido
+ *       409:
+ *         description: Correo ya en uso
  *   patch:
  *     summary: Actualiza parcialmente la información del usuario autenticado
  *     tags:
@@ -140,8 +142,12 @@ router.post('/login', userController.login);
  *     responses:
  *       200:
  *         description: Perfil actualizado
+ *       400:
+ *         description: Datos o rol inválidos
  *       401:
  *         description: Token faltante o inválido
+ *       409:
+ *         description: Correo ya en uso
  *   delete:
  *     summary: Elimina la cuenta del usuario autenticado
  *     tags:
@@ -198,11 +204,9 @@ router.get('/search', authenticateToken, userController.searchUsers);
  *       403:
  *         description: Requiere rol admin
  *   post:
- *     summary: Crea un nuevo usuario (solo admin)
+ *     summary: Crea un nuevo usuario eligiendo entre rol user o analyst
  *     tags:
  *       - Users
- *     security:
- *       - bearerAuth: []
  *     requestBody:
  *       required: true
  *       content:
@@ -212,13 +216,13 @@ router.get('/search', authenticateToken, userController.searchUsers);
  *     responses:
  *       201:
  *         description: Usuario creado
- *       403:
- *         description: Requiere rol admin
+ *       400:
+ *         description: Datos faltantes o rol no permitido
  *       409:
  *         description: Correo ya registrado
  */
 router.get('/', authenticateToken, userController.listUsers);
-router.post('/', authenticateToken, userController.createUser);
+router.post('/', userController.createUser);
 
 /**
  * @openapi
