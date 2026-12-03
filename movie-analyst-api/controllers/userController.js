@@ -334,6 +334,7 @@ async function updateUser(req, res, next) {
 }
 
 async function deleteUser(req, res, next) {
+  const conn = await pool.getConnection();
   try {
     const targetId = resolveTargetUserId(req);
     if (!targetId) {
@@ -345,14 +346,35 @@ async function deleteUser(req, res, next) {
       return res.status(403).json({ message: 'You can only delete your own account' });
     }
 
-    const [result] = await pool.query('DELETE FROM users WHERE id = ?', [targetId]);
+    await conn.beginTransaction();
+
+    const [result] = await conn.query('DELETE FROM users WHERE id = ?', [targetId]);
     if (result.affectedRows === 0) {
+      await conn.rollback();
       return res.status(404).json({ message: `User with id ${targetId} not found` });
     }
 
+    // Limpieza de huecos de ID solo cuando se elimina un usuario
+    await conn.query('SET FOREIGN_KEY_CHECKS = 0');
+    await conn.query(
+      'UPDATE users SET id = id - 1 WHERE id > ? ORDER BY id ASC',
+      [targetId]
+    );
+    await conn.query('ALTER TABLE users AUTO_INCREMENT = 1');
+    await conn.query('SET FOREIGN_KEY_CHECKS = 1');
+
+    await conn.commit();
     return res.status(200).json({ message: 'User deleted successfully' });
   } catch (error) {
+    try {
+      await conn.query('SET FOREIGN_KEY_CHECKS = 1');
+      await conn.rollback();
+    } catch (_) {
+      // Ignorar errores secundarios si ya falló la conexión
+    }
     next(error);
+  } finally {
+    conn.release();
   }
 }
 
