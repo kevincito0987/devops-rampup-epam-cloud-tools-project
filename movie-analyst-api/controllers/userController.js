@@ -14,7 +14,7 @@ async function attachPublicationsToUsers(userRows) {
   const placeholders = userIds.map(() => '?').join(',');
 
   const [pubs] = await pool.query(
-    `SELECT id, name, website_url, avatar_url, created_by
+    `SELECT name, website_url, avatar_url, created_by
      FROM publications
      WHERE created_by IN (${placeholders})
      ORDER BY id ASC`,
@@ -27,17 +27,25 @@ async function attachPublicationsToUsers(userRows) {
       pubsByUser.set(pub.created_by, []);
     }
     pubsByUser.get(pub.created_by).push({
-      id: pub.id,
       name: pub.name,
       website_url: pub.website_url,
       avatar_url: pub.avatar_url,
     });
   }
 
-  return userRows.map((u) => ({
-    ...u,
-    publications: pubsByUser.get(u.id) || [],
-  }));
+  return userRows.map((u) => {
+    const { id, ...publicUser } = u;
+    return {
+      ...publicUser,
+      publications: pubsByUser.get(id) || [],
+    };
+  });
+}
+
+function formatSafeUserWithoutId(row) {
+  const safe = new UserModel(row).toSafeJSON();
+  const { id, ...rest } = safe;
+  return rest;
 }
 
 function resolveTargetUserId(req) {
@@ -88,7 +96,7 @@ async function login(req, res, next) {
 
     return res.status(200).json({
       token,
-      user: user.toSafeJSON(),
+      user: formatSafeUserWithoutId(user),
     });
   } catch (error) {
     next(error);
@@ -161,7 +169,7 @@ async function listUsers(req, res, next) {
        ORDER BY id ASC`
     );
 
-    const data = rows.map((r) => new UserModel(r).toSafeJSON());
+    const data = rows.map(formatSafeUserWithoutId);
     return res.status(200).json({ count: data.length, data });
   } catch (error) {
     next(error);
@@ -188,7 +196,7 @@ async function getUserById(req, res, next) {
     );
 
     if (!rows.length) {
-      return res.status(404).json({ message: `User with id ${targetId} not found` });
+      return res.status(404).json({ message: 'User not found' });
     }
 
     const [enriched] = await attachPublicationsToUsers(rows);
@@ -245,7 +253,7 @@ async function createUser(req, res, next) {
     );
 
     return res.status(201).json({
-      data: new UserModel(createdRows[0]).toSafeJSON(),
+      data: formatSafeUserWithoutId(createdRows[0]),
     });
   } catch (error) {
     next(error);
@@ -272,7 +280,7 @@ async function updateUser(req, res, next) {
       [targetId]
     );
     if (!existingRows.length) {
-      return res.status(404).json({ message: `User with id ${targetId} not found` });
+      return res.status(404).json({ message: 'User not found' });
     }
 
     const current = existingRows[0];
@@ -326,7 +334,7 @@ async function updateUser(req, res, next) {
     );
 
     return res.status(200).json({
-      data: new UserModel(updatedRows[0]).toSafeJSON(),
+      data: formatSafeUserWithoutId(updatedRows[0]),
     });
   } catch (error) {
     next(error);
@@ -351,10 +359,9 @@ async function deleteUser(req, res, next) {
     const [result] = await conn.query('DELETE FROM users WHERE id = ?', [targetId]);
     if (result.affectedRows === 0) {
       await conn.rollback();
-      return res.status(404).json({ message: `User with id ${targetId} not found` });
+      return res.status(404).json({ message: 'User not found' });
     }
 
-    // Limpieza de huecos de ID solo cuando se elimina un usuario
     await conn.query('SET FOREIGN_KEY_CHECKS = 0');
     await conn.query(
       'UPDATE users SET id = id - 1 WHERE id > ? ORDER BY id ASC',

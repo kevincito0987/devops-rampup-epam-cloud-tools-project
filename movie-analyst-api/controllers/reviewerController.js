@@ -13,15 +13,12 @@ async function attachReviewsToReviewers(reviewerRows) {
 
   const [reviewRows] = await pool.query(
     `SELECT
-       rv.id,
-       rv.movie_id,
+       rv.reviewer_id,
        m.title AS movie_title,
        m.release_year AS movie_release_year,
-       rv.reviewer_id,
        rv.score,
        rv.review_url,
        rv.comment,
-       rv.created_by,
        rv.created_at,
        rv.updated_at
      FROM reviews rv
@@ -37,25 +34,20 @@ async function attachReviewsToReviewers(reviewerRows) {
       reviewsByReviewer.set(rev.reviewer_id, []);
     }
     reviewsByReviewer.get(rev.reviewer_id).push({
-      id: rev.id,
-      movie_id: rev.movie_id,
       movie_title: rev.movie_title,
       movie_release_year: rev.movie_release_year,
       score: rev.score,
       review_url: rev.review_url,
       comment: rev.comment,
-      created_by: rev.created_by,
       created_at: rev.created_at,
       updated_at: rev.updated_at,
     });
   }
 
   return reviewerRows.map((row) => ({
-    id: row.id,
     name: row.name,
     avatar_url: row.avatar_url,
     publication: {
-      id: row.publication_id,
       name: row.publication_name,
       website_url: row.publication_website_url,
       avatar_url: row.publication_avatar_url,
@@ -96,7 +88,6 @@ async function listReviewers(req, res, next) {
     const [rows] = await pool.query(
       `SELECT
          r.id,
-         r.publication_id,
          r.name,
          r.avatar_url,
          r.created_at,
@@ -132,7 +123,6 @@ async function getReviewerById(req, res, next) {
     const [rows] = await pool.query(
       `SELECT
          r.id,
-         r.publication_id,
          r.name,
          r.avatar_url,
          r.created_at,
@@ -148,7 +138,7 @@ async function getReviewerById(req, res, next) {
     );
 
     if (!rows.length) {
-      return res.status(404).json({ message: `Reviewer with id ${reviewerId} not found` });
+      return res.status(404).json({ message: 'Reviewer not found' });
     }
 
     const [enriched] = await attachReviewsToReviewers(rows);

@@ -12,24 +12,19 @@ function normalizeOptionalString(value) {
   return String(value).trim();
 }
 
-function formatReviewRow(row) {
+function formatReviewWithoutIds(row) {
   return {
-    id: row.id,
     movie: {
-      id: row.movie_id,
       title: row.movie_title,
       release_year: row.movie_release_year,
     },
     reviewer: {
-      id: row.reviewer_id,
       name: row.reviewer_name,
       avatar_url: row.reviewer_avatar_url,
-      publication_id: row.publication_id,
       publication_name: row.publication_name,
     },
-    author: row.created_by
+    author: row.author_name
       ? {
-          id: row.created_by,
           display_name: row.author_name,
           role: row.author_role,
         }
@@ -37,7 +32,6 @@ function formatReviewRow(row) {
     score: row.score,
     review_url: row.review_url,
     comment: row.comment,
-    created_by: row.created_by,
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
@@ -82,19 +76,14 @@ async function listReviews(req, res, next) {
 
     const [rows] = await pool.query(
       `SELECT
-         rv.id,
-         rv.movie_id,
          m.title AS movie_title,
          m.release_year AS movie_release_year,
-         rv.reviewer_id,
          r.name AS reviewer_name,
          r.avatar_url AS reviewer_avatar_url,
-         p.id AS publication_id,
          p.name AS publication_name,
          rv.score,
          rv.review_url,
          rv.comment,
-         rv.created_by,
          u.display_name AS author_name,
          u.role AS author_role,
          rv.created_at,
@@ -109,7 +98,7 @@ async function listReviews(req, res, next) {
       params
     );
 
-    const data = rows.map(formatReviewRow);
+    const data = rows.map(formatReviewWithoutIds);
 
     return res.status(200).json({
       count: data.length,
@@ -129,19 +118,14 @@ async function getReviewById(req, res, next) {
 
     const [rows] = await pool.query(
       `SELECT
-         rv.id,
-         rv.movie_id,
          m.title AS movie_title,
          m.release_year AS movie_release_year,
-         rv.reviewer_id,
          r.name AS reviewer_name,
          r.avatar_url AS reviewer_avatar_url,
-         p.id AS publication_id,
          p.name AS publication_name,
          rv.score,
          rv.review_url,
          rv.comment,
-         rv.created_by,
          u.display_name AS author_name,
          u.role AS author_role,
          rv.created_at,
@@ -157,11 +141,11 @@ async function getReviewById(req, res, next) {
     );
 
     if (!rows.length) {
-      return res.status(404).json({ message: `Review with id ${reviewId} not found` });
+      return res.status(404).json({ message: 'Review not found' });
     }
 
     return res.status(200).json({
-      data: formatReviewRow(rows[0]),
+      data: formatReviewWithoutIds(rows[0]),
     });
   } catch (error) {
     next(error);
@@ -209,13 +193,13 @@ async function createReview(req, res, next) {
       targetMovieId,
     ]);
     if (!movieExists.length) {
-      return res.status(404).json({ message: `Movie with id ${targetMovieId} not found` });
+      return res.status(404).json({ message: 'Movie not found' });
     }
 
     // Obtener datos del usuario autenticado (los críticos son los mismos usuarios)
     const currentUserId = Number(req.user.id);
     const [userRows] = await conn.query(
-      'SELECT id, display_name FROM users WHERE id = ? LIMIT 1',
+      'SELECT id, display_name, role FROM users WHERE id = ? LIMIT 1',
       [currentUserId]
     );
     if (!userRows.length) {
@@ -253,9 +237,7 @@ async function createReview(req, res, next) {
       [targetPublicationId]
     );
     if (!pubRows.length) {
-      return res
-        .status(404)
-        .json({ message: `Publication with id ${targetPublicationId} not found` });
+      return res.status(404).json({ message: 'Publication not found' });
     }
 
     await conn.beginTransaction();
@@ -302,14 +284,38 @@ async function createReview(req, res, next) {
     await conn.commit();
 
     const [createdRows] = await pool.query(
-      `SELECT id, movie_id, reviewer_id, score, review_url, comment, created_by, created_at, updated_at
-       FROM reviews
-       WHERE id = ?`,
+      `SELECT
+         m.title AS movie_title,
+         m.release_year AS movie_release_year,
+         r.name AS reviewer_name,
+         r.avatar_url AS reviewer_avatar_url,
+         p.name AS publication_name,
+         rv.score,
+         rv.review_url,
+         rv.comment,
+         u.display_name AS author_name,
+         u.role AS author_role,
+         rv.created_at,
+         rv.updated_at
+       FROM reviews rv
+       INNER JOIN movies m ON m.id = rv.movie_id
+       INNER JOIN reviewers r ON r.id = rv.reviewer_id
+       INNER JOIN publications p ON p.id = r.publication_id
+       LEFT JOIN users u ON u.id = rv.created_by
+       WHERE rv.id = ?`,
       [insertRes.insertId]
     );
 
+    const created = new ReviewModel(createdRows[0]);
     return res.status(201).json({
-      data: new ReviewModel(createdRows[0]),
+      data: formatReviewWithoutIds({
+        ...createdRows[0],
+        score: created.score,
+        review_url: created.review_url,
+        comment: created.comment,
+        created_at: created.created_at,
+        updated_at: created.updated_at,
+      }),
     });
   } catch (error) {
     try {
@@ -339,7 +345,7 @@ async function updateReview(req, res, next) {
     );
 
     if (!existingRows.length) {
-      return res.status(404).json({ message: `Review with id ${reviewId} not found` });
+      return res.status(404).json({ message: 'Review not found' });
     }
 
     const current = existingRows[0];
@@ -380,14 +386,30 @@ async function updateReview(req, res, next) {
     );
 
     const [updatedRows] = await pool.query(
-      `SELECT id, movie_id, reviewer_id, score, review_url, comment, created_by, created_at, updated_at
-       FROM reviews
-       WHERE id = ?`,
+      `SELECT
+         m.title AS movie_title,
+         m.release_year AS movie_release_year,
+         r.name AS reviewer_name,
+         r.avatar_url AS reviewer_avatar_url,
+         p.name AS publication_name,
+         rv.score,
+         rv.review_url,
+         rv.comment,
+         u.display_name AS author_name,
+         u.role AS author_role,
+         rv.created_at,
+         rv.updated_at
+       FROM reviews rv
+       INNER JOIN movies m ON m.id = rv.movie_id
+       INNER JOIN reviewers r ON r.id = rv.reviewer_id
+       INNER JOIN publications p ON p.id = r.publication_id
+       LEFT JOIN users u ON u.id = rv.created_by
+       WHERE rv.id = ?`,
       [reviewId]
     );
 
     return res.status(200).json({
-      data: new ReviewModel(updatedRows[0]),
+      data: formatReviewWithoutIds(updatedRows[0]),
     });
   } catch (error) {
     next(error);
@@ -408,7 +430,7 @@ async function deleteReview(req, res, next) {
     );
 
     if (!existingRows.length) {
-      return res.status(404).json({ message: `Review with id ${reviewId} not found` });
+      return res.status(404).json({ message: 'Review not found' });
     }
 
     // Solo el autor de la crítica puede eliminar su propio comentario

@@ -12,18 +12,15 @@ function normalizeOptionalUrl(value) {
   return String(value).trim();
 }
 
-function formatPublicationWithCreator(row) {
+function formatPublicationWithoutIds(row) {
   return {
-    id: row.id,
     name: row.name,
     website_url: row.website_url,
     avatar_url: row.avatar_url,
-    created_by: row.created_by,
     creator_name: row.creator_name || null,
     creator_avatar_url: row.creator_avatar_url || null,
-    creator: row.created_by
+    creator: row.creator_name
       ? {
-          id: row.created_by,
           display_name: row.creator_name,
           email: row.creator_email,
           role: row.creator_role,
@@ -61,11 +58,9 @@ async function listPublications(req, res, next) {
 
     const [rows] = await pool.query(
       `SELECT
-         p.id,
          p.name,
          p.website_url,
          p.avatar_url,
-         p.created_by,
          u.display_name AS creator_name,
          u.email AS creator_email,
          u.role AS creator_role,
@@ -85,7 +80,7 @@ async function listPublications(req, res, next) {
       params
     );
 
-    const data = rows.map(formatPublicationWithCreator);
+    const data = rows.map(formatPublicationWithoutIds);
 
     return res.status(200).json({
       count: data.length,
@@ -105,11 +100,9 @@ async function getPublicationById(req, res, next) {
 
     const [rows] = await pool.query(
       `SELECT
-         p.id,
          p.name,
          p.website_url,
          p.avatar_url,
-         p.created_by,
          u.display_name AS creator_name,
          u.email AS creator_email,
          u.role AS creator_role,
@@ -130,11 +123,11 @@ async function getPublicationById(req, res, next) {
     );
 
     if (!rows.length) {
-      return res.status(404).json({ message: `Publication with id ${publicationId} not found` });
+      return res.status(404).json({ message: 'Publication not found' });
     }
 
     return res.status(200).json({
-      data: formatPublicationWithCreator(rows[0]),
+      data: formatPublicationWithoutIds(rows[0]),
     });
   } catch (error) {
     next(error);
@@ -168,14 +161,23 @@ async function createPublication(req, res, next) {
     );
 
     const [createdRows] = await pool.query(
-      `SELECT id, name, website_url, avatar_url, created_by, created_at, updated_at
-       FROM publications
-       WHERE id = ?`,
+      `SELECT p.name, p.website_url, p.avatar_url, p.created_at, p.updated_at,
+              u.display_name AS creator_name, u.email AS creator_email, u.role AS creator_role
+       FROM publications p
+       LEFT JOIN users u ON u.id = p.created_by
+       WHERE p.id = ?`,
       [result.insertId]
     );
 
+    const created = new PublicationModel(createdRows[0]);
     return res.status(201).json({
-      data: new PublicationModel(createdRows[0]),
+      data: formatPublicationWithoutIds({
+        ...created,
+        creator_name: createdRows[0].creator_name,
+        creator_email: createdRows[0].creator_email,
+        creator_role: createdRows[0].creator_role,
+        creator_avatar_url: created.avatar_url,
+      }),
     });
   } catch (error) {
     next(error);
@@ -198,12 +200,11 @@ async function updatePublication(req, res, next) {
     );
 
     if (!existingRows.length) {
-      return res.status(404).json({ message: `Publication with id ${publicationId} not found` });
+      return res.status(404).json({ message: 'Publication not found' });
     }
 
     const current = existingRows[0];
 
-    // Estricto: solo el autor de la publicación puede editarla (ni siquiera admin sobre publicaciones ajenas)
     if (current.created_by !== Number(req.user.id)) {
       return res.status(403).json({
         message: 'Forbidden: you can only update your own publications',
@@ -243,14 +244,16 @@ async function updatePublication(req, res, next) {
     );
 
     const [updatedRows] = await pool.query(
-      `SELECT id, name, website_url, avatar_url, created_by, created_at, updated_at
-       FROM publications
-       WHERE id = ?`,
+      `SELECT p.name, p.website_url, p.avatar_url, p.created_at, p.updated_at,
+              u.display_name AS creator_name, u.email AS creator_email, u.role AS creator_role
+       FROM publications p
+       LEFT JOIN users u ON u.id = p.created_by
+       WHERE p.id = ?`,
       [publicationId]
     );
 
     return res.status(200).json({
-      data: new PublicationModel(updatedRows[0]),
+      data: formatPublicationWithoutIds(updatedRows[0]),
     });
   } catch (error) {
     next(error);
@@ -271,10 +274,9 @@ async function deletePublication(req, res, next) {
     );
 
     if (!existingRows.length) {
-      return res.status(404).json({ message: `Publication with id ${publicationId} not found` });
+      return res.status(404).json({ message: 'Publication not found' });
     }
 
-    // Estricto: solo el autor de la publicación puede eliminarla
     if (existingRows[0].created_by !== Number(req.user.id)) {
       return res.status(403).json({
         message: 'Forbidden: you can only delete your own publications',
@@ -285,7 +287,6 @@ async function deletePublication(req, res, next) {
 
     await conn.query('DELETE FROM publications WHERE id = ?', [publicationId]);
 
-    // Limpieza de huecos de ID solo cuando se elimina una publicación
     await conn.query('SET FOREIGN_KEY_CHECKS = 0');
     await conn.query(
       'UPDATE publications SET id = id - 1 WHERE id > ? ORDER BY id ASC',
