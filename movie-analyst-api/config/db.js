@@ -19,7 +19,15 @@ if (!useMockDb) {
   });
 }
 
+async function closePool() {
+  if (pool) {
+    await pool.end();
+    pool = null;
+  }
+}
+
 module.exports = {
   pool,
   useMockDb,
+  closePool,
 };
