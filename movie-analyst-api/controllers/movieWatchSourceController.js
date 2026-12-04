@@ -11,6 +11,16 @@ function normalizeRequiredString(value) {
   return String(value).trim();
 }
 
+function normalizeSearchTerm(rawInput) {
+  if (!rawInput) return '';
+  return String(rawInput)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function requireAdmin(req, res) {
   if (!req.user || req.user.role !== 'admin') {
     res.status(403).json({
@@ -35,11 +45,110 @@ function formatWatchSourceWithoutIds(row) {
   };
 }
 
+// Resuelve una película por ID o por nombre/letras del título
+async function resolveMovieIdFromInput(conn, { movieId, movieTitle }) {
+  const parsedId = parsePositiveInt(movieId);
+  if (parsedId) {
+    const [byId] = await conn.query(
+      'SELECT id, title, release_year FROM movies WHERE id = ? LIMIT 1',
+      [parsedId]
+    );
+    return byId[0] || null;
+  }
+
+  const cleanTitle = normalizeSearchTerm(movieTitle);
+  if (!cleanTitle) return null;
+
+  const tokens = cleanTitle.split(' ').filter(Boolean);
+  const conditions = tokens.map(() => 'title LIKE ?');
+  const params = tokens.map((t) => `%${t}%`);
+
+  const [byTitle] = await conn.query(
+    `SELECT id, title, release_year
+     FROM movies
+     WHERE ${conditions.join(' AND ')}
+     ORDER BY id ASC
+     LIMIT 1`,
+    params
+  );
+
+  return byTitle[0] || null;
+}
+
+// Resuelve la fuente a consultar/editar/eliminar: por :id numérico o por nombre de película (y opcionalmente provider_name / source_type)
+async function resolveTargetWatchSource(conn, req) {
+  const paramOrQueryId = parsePositiveInt(req.params.id ?? req.query.id ?? req.body.id);
+  if (paramOrQueryId) {
+    const [rows] = await conn.query(
+      `SELECT mws.id, mws.movie_id, mws.source_type, mws.provider_name, mws.watch_url
+       FROM movie_watch_sources mws
+       WHERE mws.id = ?
+       LIMIT 1`,
+      [paramOrQueryId]
+    );
+    return { source: rows[0] || null, error: null };
+  }
+
+  const movieNameInput =
+    (req.params.id && !parsePositiveInt(req.params.id) ? decodeURIComponent(req.params.id) : '') ||
+    req.query.movie ||
+    req.query.title ||
+    req.body.movie ||
+    req.body.movie_title ||
+    req.body.title ||
+    '';
+
+  const cleanMovieName = normalizeSearchTerm(movieNameInput);
+  if (!cleanMovieName) {
+    return {
+      source: null,
+      error: {
+        status: 400,
+        message: 'Provide a valid watch source id or movie name (movie / movie_title)',
+      },
+    };
+  }
+
+  const tokens = cleanMovieName.split(' ').filter(Boolean);
+  const conditions = tokens.map(() => 'm.title LIKE ?');
+  const params = tokens.map((t) => `%${t}%`);
+
+  const providerFilter = normalizeRequiredString(
+    req.query.provider_name || req.body.provider_name
+  );
+  if (providerFilter) {
+    conditions.push('mws.provider_name LIKE ?');
+    params.push(`%${providerFilter}%`);
+  }
+
+  const sourceTypeFilter = normalizeRequiredString(
+    req.query.source_type || req.body.source_type
+  );
+  if (sourceTypeFilter) {
+    conditions.push('mws.source_type LIKE ?');
+    params.push(`%${sourceTypeFilter}%`);
+  }
+
+  const [rows] = await conn.query(
+    `SELECT mws.id, mws.movie_id, mws.source_type, mws.provider_name, mws.watch_url
+     FROM movie_watch_sources mws
+     INNER JOIN movies m ON m.id = mws.movie_id
+     WHERE ${conditions.join(' AND ')}
+     ORDER BY mws.id ASC
+     LIMIT 1`,
+    params
+  );
+
+  return { source: rows[0] || null, error: null };
+}
+
 async function listMovieWatchSources(req, res, next) {
   try {
     const movieIdFilter = req.query.movie_id ? parsePositiveInt(req.query.movie_id) : null;
-    const movieTitleFilter = (req.query.movie || req.query.title || '').trim();
-    const sourceTypeFilter = (req.query.source_type || '').trim();
+    const rawMovieFilter =
+      req.query.movie ?? req.query.title ?? req.query.search ?? req.query.q ?? '';
+    const cleanMovieFilter = normalizeSearchTerm(rawMovieFilter);
+    const sourceTypeFilter = normalizeRequiredString(req.query.source_type);
 
     if (req.query.movie_id && !movieIdFilter) {
       return res.status(400).json({ message: 'Invalid movie_id filter' });
@@ -53,9 +162,12 @@ async function listMovieWatchSources(req, res, next) {
       params.push(movieIdFilter);
     }
 
-    if (movieTitleFilter) {
-      conditions.push('m.title LIKE ?');
-      params.push(`%${movieTitleFilter}%`);
+    if (cleanMovieFilter) {
+      const tokens = cleanMovieFilter.split(' ').filter(Boolean);
+      for (const token of tokens) {
+        conditions.push('m.title LIKE ?');
+        params.push(`%${token}%`);
+      }
     }
 
     if (sourceTypeFilter) {
@@ -97,6 +209,7 @@ async function listMovieWatchSources(req, res, next) {
 
     return res.status(200).json({
       source: 'mysql-3fn',
+      filter: cleanMovieFilter || null,
       count: data.length,
       data,
     });
@@ -107,9 +220,12 @@ async function listMovieWatchSources(req, res, next) {
 
 async function getMovieWatchSourceById(req, res, next) {
   try {
-    const sourceId = parsePositiveInt(req.params.id);
-    if (!sourceId) {
-      return res.status(400).json({ message: 'Invalid watch source id' });
+    const { source, error } = await resolveTargetWatchSource(pool, req);
+    if (error) {
+      return res.status(error.status).json({ message: error.message });
+    }
+    if (!source) {
+      return res.status(404).json({ message: 'Movie watch source not found' });
     }
 
     const [rows] = await pool.query(
@@ -127,12 +243,8 @@ async function getMovieWatchSourceById(req, res, next) {
        INNER JOIN movies m ON m.id = mws.movie_id
        WHERE mws.id = ?
        LIMIT 1`,
-      [sourceId]
+      [source.id]
     );
-
-    if (!rows.length) {
-      return res.status(404).json({ message: 'Movie watch source not found' });
-    }
 
     const model = new MovieWatchSourceModel(rows[0]);
     return res.status(200).json({
@@ -154,32 +266,24 @@ async function createMovieWatchSource(req, res, next) {
   try {
     if (!requireAdmin(req, res)) return;
 
-    const { movie_id, movie_title, source_type, provider_name, watch_url } = req.body;
+    const {
+      movie_id,
+      movie_title,
+      movie,
+      source_type,
+      provider_name,
+      watch_url,
+    } = req.body;
 
-    let targetMovieId = parsePositiveInt(movie_id);
-    if (!targetMovieId && movie_title && String(movie_title).trim()) {
-      const [movieByTitle] = await pool.query(
-        'SELECT id FROM movies WHERE title LIKE ? ORDER BY id ASC LIMIT 1',
-        [`%${String(movie_title).trim()}%`]
-      );
-      if (movieByTitle.length) {
-        targetMovieId = movieByTitle[0].id;
-      }
-    }
+    const resolvedMovie = await resolveMovieIdFromInput(pool, {
+      movieId: movie_id,
+      movieTitle: movie_title ?? movie,
+    });
 
-    if (!targetMovieId) {
-      return res.status(400).json({
-        message: 'A valid movie_id or existing movie_title is required',
+    if (!resolvedMovie) {
+      return res.status(404).json({
+        message: 'Movie not found (provide a valid movie_id or existing movie_title)',
       });
-    }
-
-    const [movieRows] = await pool.query(
-      'SELECT id, title, release_year FROM movies WHERE id = ? LIMIT 1',
-      [targetMovieId]
-    );
-
-    if (!movieRows.length) {
-      return res.status(404).json({ message: 'Movie not found' });
     }
 
     const cleanSourceType = normalizeRequiredString(source_type);
@@ -204,7 +308,7 @@ async function createMovieWatchSource(req, res, next) {
       `INSERT INTO movie_watch_sources
          (movie_id, source_type, provider_name, watch_url, created_by)
        VALUES (?, ?, ?, ?, ?)`,
-      [targetMovieId, cleanSourceType, cleanProviderName, cleanWatchUrl, adminId]
+      [resolvedMovie.id, cleanSourceType, cleanProviderName, cleanWatchUrl, adminId]
     );
 
     const [createdRows] = await pool.query(
@@ -245,24 +349,16 @@ async function updateMovieWatchSource(req, res, next) {
   try {
     if (!requireAdmin(req, res)) return;
 
-    const sourceId = parsePositiveInt(req.params.id);
-    if (!sourceId) {
-      return res.status(400).json({ message: 'Invalid watch source id' });
+    const { source, error } = await resolveTargetWatchSource(pool, req);
+    if (error) {
+      return res.status(error.status).json({ message: error.message });
     }
-
-    const [existingRows] = await pool.query(
-      `SELECT id, movie_id, source_type, provider_name, watch_url
-       FROM movie_watch_sources
-       WHERE id = ?
-       LIMIT 1`,
-      [sourceId]
-    );
-
-    if (!existingRows.length) {
+    if (!source) {
       return res.status(404).json({ message: 'Movie watch source not found' });
     }
 
-    const current = existingRows[0];
+    const current = source;
+    const sourceId = current.id;
 
     let nextSourceType = current.source_type;
     if (req.body.source_type !== undefined) {
@@ -329,19 +425,15 @@ async function deleteMovieWatchSource(req, res, next) {
   try {
     if (!requireAdmin(req, res)) return;
 
-    const sourceId = parsePositiveInt(req.params.id);
-    if (!sourceId) {
-      return res.status(400).json({ message: 'Invalid watch source id' });
+    const { source, error } = await resolveTargetWatchSource(conn, req);
+    if (error) {
+      return res.status(error.status).json({ message: error.message });
     }
-
-    const [existingRows] = await conn.query(
-      'SELECT id FROM movie_watch_sources WHERE id = ? LIMIT 1',
-      [sourceId]
-    );
-
-    if (!existingRows.length) {
+    if (!source) {
       return res.status(404).json({ message: 'Movie watch source not found' });
     }
+
+    const sourceId = source.id;
 
     await conn.beginTransaction();
 

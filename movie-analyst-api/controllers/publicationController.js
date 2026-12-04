@@ -12,6 +12,16 @@ function normalizeOptionalUrl(value) {
   return String(value).trim();
 }
 
+function normalizeSearchTerm(rawInput) {
+  if (!rawInput) return '';
+  return String(rawInput)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function formatPublicationWithoutIds(row) {
   return {
     name: row.name,
@@ -32,9 +42,61 @@ function formatPublicationWithoutIds(row) {
   };
 }
 
+// Resuelve una publicación por :id numérico o por nombre (name / publication)
+async function resolveTargetPublication(conn, req) {
+  const numericId = parsePositiveInt(req.params.id ?? req.query.id ?? req.body.id);
+  if (numericId) {
+    const [rows] = await conn.query(
+      `SELECT id, name, website_url, avatar_url, created_by
+       FROM publications
+       WHERE id = ?
+       LIMIT 1`,
+      [numericId]
+    );
+    return { publication: rows[0] || null, error: null };
+  }
+
+  const rawName =
+    (req.params.id && !parsePositiveInt(req.params.id) ? decodeURIComponent(req.params.id) : '') ||
+    req.query.name ||
+    req.query.publication ||
+    req.body.name ||
+    req.body.publication_name ||
+    req.body.publication ||
+    '';
+
+  const cleanName = normalizeSearchTerm(rawName);
+  if (!cleanName) {
+    return {
+      publication: null,
+      error: {
+        status: 400,
+        message: 'Provide a valid publication id or publication name',
+      },
+    };
+  }
+
+  const tokens = cleanName.split(' ').filter(Boolean);
+  const conditions = tokens.map(() => 'name LIKE ?');
+  const params = tokens.map((t) => `%${t}%`);
+
+  const [rows] = await conn.query(
+    `SELECT id, name, website_url, avatar_url, created_by
+     FROM publications
+     WHERE ${conditions.join(' AND ')}
+     ORDER BY id ASC
+     LIMIT 1`,
+    params
+  );
+
+  return { publication: rows[0] || null, error: null };
+}
+
 async function listPublications(req, res, next) {
   try {
-    const nameFilter = (req.query.name || '').trim();
+    const rawNameFilter =
+      req.query.name ?? req.query.search ?? req.query.q ?? req.query.publication ?? '';
+    const cleanNameFilter = normalizeSearchTerm(rawNameFilter);
     const createdByFilter = req.query.created_by ? parsePositiveInt(req.query.created_by) : null;
 
     if (req.query.created_by && !createdByFilter) {
@@ -44,9 +106,12 @@ async function listPublications(req, res, next) {
     const conditions = [];
     const params = [];
 
-    if (nameFilter) {
-      conditions.push('p.name LIKE ?');
-      params.push(`%${nameFilter}%`);
+    if (cleanNameFilter) {
+      const tokens = cleanNameFilter.split(' ').filter(Boolean);
+      for (const token of tokens) {
+        conditions.push('p.name LIKE ?');
+        params.push(`%${token}%`);
+      }
     }
 
     if (createdByFilter) {
@@ -83,6 +148,7 @@ async function listPublications(req, res, next) {
     const data = rows.map(formatPublicationWithoutIds);
 
     return res.status(200).json({
+      filter: cleanNameFilter || null,
       count: data.length,
       data,
     });
@@ -93,9 +159,12 @@ async function listPublications(req, res, next) {
 
 async function getPublicationById(req, res, next) {
   try {
-    const publicationId = parsePositiveInt(req.params.id);
-    if (!publicationId) {
-      return res.status(400).json({ message: 'Invalid publication id' });
+    const { publication, error } = await resolveTargetPublication(pool, req);
+    if (error) {
+      return res.status(error.status).json({ message: error.message });
+    }
+    if (!publication) {
+      return res.status(404).json({ message: 'Publication not found' });
     }
 
     const [rows] = await pool.query(
@@ -119,12 +188,8 @@ async function getPublicationById(req, res, next) {
        LEFT JOIN users u ON u.id = p.created_by
        WHERE p.id = ?
        LIMIT 1`,
-      [publicationId]
+      [publication.id]
     );
-
-    if (!rows.length) {
-      return res.status(404).json({ message: 'Publication not found' });
-    }
 
     return res.status(200).json({
       data: formatPublicationWithoutIds(rows[0]),
@@ -186,24 +251,16 @@ async function createPublication(req, res, next) {
 
 async function updatePublication(req, res, next) {
   try {
-    const publicationId = parsePositiveInt(req.params.id);
-    if (!publicationId) {
-      return res.status(400).json({ message: 'Invalid publication id' });
+    const { publication, error } = await resolveTargetPublication(pool, req);
+    if (error) {
+      return res.status(error.status).json({ message: error.message });
     }
-
-    const [existingRows] = await pool.query(
-      `SELECT id, name, website_url, avatar_url, created_by
-       FROM publications
-       WHERE id = ?
-       LIMIT 1`,
-      [publicationId]
-    );
-
-    if (!existingRows.length) {
+    if (!publication) {
       return res.status(404).json({ message: 'Publication not found' });
     }
 
-    const current = existingRows[0];
+    const current = publication;
+    const publicationId = current.id;
 
     if (current.created_by !== Number(req.user.id)) {
       return res.status(403).json({
@@ -263,21 +320,17 @@ async function updatePublication(req, res, next) {
 async function deletePublication(req, res, next) {
   const conn = await pool.getConnection();
   try {
-    const publicationId = parsePositiveInt(req.params.id);
-    if (!publicationId) {
-      return res.status(400).json({ message: 'Invalid publication id' });
+    const { publication, error } = await resolveTargetPublication(conn, req);
+    if (error) {
+      return res.status(error.status).json({ message: error.message });
     }
-
-    const [existingRows] = await conn.query(
-      'SELECT id, created_by FROM publications WHERE id = ? LIMIT 1',
-      [publicationId]
-    );
-
-    if (!existingRows.length) {
+    if (!publication) {
       return res.status(404).json({ message: 'Publication not found' });
     }
 
-    if (existingRows[0].created_by !== Number(req.user.id)) {
+    const publicationId = publication.id;
+
+    if (publication.created_by !== Number(req.user.id)) {
       return res.status(403).json({
         message: 'Forbidden: you can only delete your own publications',
       });

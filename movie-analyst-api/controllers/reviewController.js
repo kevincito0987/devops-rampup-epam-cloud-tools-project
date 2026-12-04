@@ -12,6 +12,16 @@ function normalizeOptionalString(value) {
   return String(value).trim();
 }
 
+function normalizeSearchTerm(rawInput) {
+  if (!rawInput) return '';
+  return String(rawInput)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function formatReviewWithoutIds(row) {
   return {
     movie: {
@@ -37,10 +47,71 @@ function formatReviewWithoutIds(row) {
   };
 }
 
+// Resuelve una review por :id numérico o por nombre de película (movie / movie_title / title)
+async function resolveTargetReview(conn, req, { preferOwnedByUser = false } = {}) {
+  const numericId = parsePositiveInt(req.params.id ?? req.query.id ?? req.body.id);
+  if (numericId) {
+    const [rows] = await conn.query(
+      `SELECT id, movie_id, reviewer_id, score, review_url, comment, created_by
+       FROM reviews
+       WHERE id = ?
+       LIMIT 1`,
+      [numericId]
+    );
+    return { review: rows[0] || null, error: null };
+  }
+
+  const rawMovieName =
+    (req.params.id && !parsePositiveInt(req.params.id) ? decodeURIComponent(req.params.id) : '') ||
+    req.query.movie ||
+    req.query.title ||
+    req.body.movie ||
+    req.body.movie_title ||
+    req.body.title ||
+    '';
+
+  const cleanMovieName = normalizeSearchTerm(rawMovieName);
+  if (!cleanMovieName) {
+    return {
+      review: null,
+      error: {
+        status: 400,
+        message: 'Provide a valid review id or movie name (movie / movie_title)',
+      },
+    };
+  }
+
+  const tokens = cleanMovieName.split(' ').filter(Boolean);
+  const conditions = tokens.map(() => 'm.title LIKE ?');
+  const params = tokens.map((t) => `%${t}%`);
+
+  const orderClause =
+    preferOwnedByUser && req.user?.id
+      ? 'ORDER BY (rv.created_by = ?) DESC, rv.id DESC'
+      : 'ORDER BY rv.created_at DESC, rv.id DESC';
+
+  if (preferOwnedByUser && req.user?.id) {
+    params.push(Number(req.user.id));
+  }
+
+  const [rows] = await conn.query(
+    `SELECT rv.id, rv.movie_id, rv.reviewer_id, rv.score, rv.review_url, rv.comment, rv.created_by
+     FROM reviews rv
+     INNER JOIN movies m ON m.id = rv.movie_id
+     WHERE ${conditions.join(' AND ')}
+     ${orderClause}
+     LIMIT 1`,
+    params
+  );
+
+  return { review: rows[0] || null, error: null };
+}
+
 async function listReviews(req, res, next) {
   try {
-    // Búsqueda principal por nombre de película (?movie=Dune o ?title=Dune), o por movie_id / reviewer_id
-    const movieTitleFilter = (req.query.movie || req.query.title || '').trim();
+    const rawMovieFilter =
+      req.query.movie ?? req.query.title ?? req.query.search ?? req.query.q ?? '';
+    const cleanMovieFilter = normalizeSearchTerm(rawMovieFilter);
     const movieIdFilter = req.query.movie_id ? parsePositiveInt(req.query.movie_id) : null;
     const reviewerIdFilter = req.query.reviewer_id
       ? parsePositiveInt(req.query.reviewer_id)
@@ -57,9 +128,12 @@ async function listReviews(req, res, next) {
     const conditions = [];
     const params = [];
 
-    if (movieTitleFilter) {
-      conditions.push('m.title LIKE ?');
-      params.push(`%${movieTitleFilter}%`);
+    if (cleanMovieFilter) {
+      const tokens = cleanMovieFilter.split(' ').filter(Boolean);
+      for (const token of tokens) {
+        conditions.push('m.title LIKE ?');
+        params.push(`%${token}%`);
+      }
     }
 
     if (movieIdFilter) {
@@ -101,6 +175,7 @@ async function listReviews(req, res, next) {
     const data = rows.map(formatReviewWithoutIds);
 
     return res.status(200).json({
+      filter: cleanMovieFilter || null,
       count: data.length,
       data,
     });
@@ -111,9 +186,12 @@ async function listReviews(req, res, next) {
 
 async function getReviewById(req, res, next) {
   try {
-    const reviewId = parsePositiveInt(req.params.id);
-    if (!reviewId) {
-      return res.status(400).json({ message: 'Invalid review id' });
+    const { review, error } = await resolveTargetReview(pool, req);
+    if (error) {
+      return res.status(error.status).json({ message: error.message });
+    }
+    if (!review) {
+      return res.status(404).json({ message: 'Review not found' });
     }
 
     const [rows] = await pool.query(
@@ -137,12 +215,8 @@ async function getReviewById(req, res, next) {
        LEFT JOIN users u ON u.id = rv.created_by
        WHERE rv.id = ?
        LIMIT 1`,
-      [reviewId]
+      [review.id]
     );
-
-    if (!rows.length) {
-      return res.status(404).json({ message: 'Review not found' });
-    }
 
     return res.status(200).json({
       data: formatReviewWithoutIds(rows[0]),
@@ -158,6 +232,7 @@ async function createReview(req, res, next) {
     const {
       movie_id,
       movie_title,
+      movie,
       publication_id,
       score,
       comment = null,
@@ -171,12 +246,16 @@ async function createReview(req, res, next) {
       });
     }
 
-    // Resolver la película por movie_id o por movie_title
     let targetMovieId = parsePositiveInt(movie_id);
-    if (!targetMovieId && movie_title && String(movie_title).trim()) {
+    const cleanMovieTitle = normalizeSearchTerm(movie_title ?? movie);
+
+    if (!targetMovieId && cleanMovieTitle) {
+      const tokens = cleanMovieTitle.split(' ').filter(Boolean);
+      const conditions = tokens.map(() => 'title LIKE ?');
+      const params = tokens.map((t) => `%${t}%`);
       const [movieByTitle] = await conn.query(
-        'SELECT id FROM movies WHERE title LIKE ? ORDER BY id ASC LIMIT 1',
-        [`%${String(movie_title).trim()}%`]
+        `SELECT id FROM movies WHERE ${conditions.join(' AND ')} ORDER BY id ASC LIMIT 1`,
+        params
       );
       if (movieByTitle.length) {
         targetMovieId = movieByTitle[0].id;
@@ -196,7 +275,6 @@ async function createReview(req, res, next) {
       return res.status(404).json({ message: 'Movie not found' });
     }
 
-    // Obtener datos del usuario autenticado (los críticos son los mismos usuarios)
     const currentUserId = Number(req.user.id);
     const [userRows] = await conn.query(
       'SELECT id, display_name, role FROM users WHERE id = ? LIMIT 1',
@@ -207,7 +285,6 @@ async function createReview(req, res, next) {
     }
     const currentUser = userRows[0];
 
-    // Resolver la publicación asociada a la crítica (o la primera del usuario / disponible)
     let targetPublicationId = parsePositiveInt(publication_id);
     if (!targetPublicationId) {
       const [userPubs] = await conn.query(
@@ -242,7 +319,6 @@ async function createReview(req, res, next) {
 
     await conn.beginTransaction();
 
-    // Buscar o crear automáticamente el perfil de crítico del usuario en esa publicación
     let reviewerId;
     const [existingReviewer] = await conn.query(
       'SELECT id FROM reviewers WHERE publication_id = ? AND name = ? LIMIT 1',
@@ -260,7 +336,6 @@ async function createReview(req, res, next) {
       reviewerId = newReviewer.insertId;
     }
 
-    // Evitar duplicar reseña del mismo crítico sobre la misma película
     const [alreadyReviewed] = await conn.query(
       'SELECT id FROM reviews WHERE movie_id = ? AND reviewer_id = ? LIMIT 1',
       [targetMovieId, reviewerId]
@@ -331,26 +406,17 @@ async function createReview(req, res, next) {
 
 async function updateReview(req, res, next) {
   try {
-    const reviewId = parsePositiveInt(req.params.id);
-    if (!reviewId) {
-      return res.status(400).json({ message: 'Invalid review id' });
+    const { review, error } = await resolveTargetReview(pool, req, { preferOwnedByUser: true });
+    if (error) {
+      return res.status(error.status).json({ message: error.message });
     }
-
-    const [existingRows] = await pool.query(
-      `SELECT id, movie_id, reviewer_id, score, review_url, comment, created_by
-       FROM reviews
-       WHERE id = ?
-       LIMIT 1`,
-      [reviewId]
-    );
-
-    if (!existingRows.length) {
+    if (!review) {
       return res.status(404).json({ message: 'Review not found' });
     }
 
-    const current = existingRows[0];
+    const current = review;
+    const reviewId = current.id;
 
-    // Privacidad e integridad de opinión: SOLO el usuario que escribió la crítica puede editarla
     if (current.created_by !== Number(req.user.id)) {
       return res.status(403).json({
         message: 'Forbidden: you can only edit your own reviews/comments',
@@ -419,22 +485,17 @@ async function updateReview(req, res, next) {
 async function deleteReview(req, res, next) {
   const conn = await pool.getConnection();
   try {
-    const reviewId = parsePositiveInt(req.params.id);
-    if (!reviewId) {
-      return res.status(400).json({ message: 'Invalid review id' });
+    const { review, error } = await resolveTargetReview(conn, req, { preferOwnedByUser: true });
+    if (error) {
+      return res.status(error.status).json({ message: error.message });
     }
-
-    const [existingRows] = await conn.query(
-      'SELECT id, created_by FROM reviews WHERE id = ? LIMIT 1',
-      [reviewId]
-    );
-
-    if (!existingRows.length) {
+    if (!review) {
       return res.status(404).json({ message: 'Review not found' });
     }
 
-    // Solo el autor de la crítica puede eliminar su propio comentario
-    if (existingRows[0].created_by !== Number(req.user.id)) {
+    const reviewId = review.id;
+
+    if (review.created_by !== Number(req.user.id)) {
       return res.status(403).json({
         message: 'Forbidden: you can only delete your own reviews/comments',
       });
@@ -444,7 +505,6 @@ async function deleteReview(req, res, next) {
 
     await conn.query('DELETE FROM reviews WHERE id = ?', [reviewId]);
 
-    // Compactación de IDs solo cuando se elimina una reseña
     await conn.query('UPDATE reviews SET id = id - 1 WHERE id > ? ORDER BY id ASC', [reviewId]);
     await conn.query('ALTER TABLE reviews AUTO_INCREMENT = 1');
 

@@ -1,47 +1,30 @@
 const express = require('express');
-const { authenticateToken } = require('../middlewares/authMiddleware');
-const {
-  listReviews,
-  getReviewById,
-  createReview,
-  updateReview,
-  deleteReview,
-} = require('../controllers/reviewController');
-
 const router = express.Router();
-
-router.use(authenticateToken);
+const reviewController = require('../controllers/reviewController');
+const { authenticateToken } = require('../middlewares/authMiddleware');
 
 /**
  * @openapi
  * /api/reviews:
  *   get:
+ *     summary: Lista o busca reseñas por nombre/letras de película
  *     tags:
  *       - Reviews
- *     summary: Consulta reseñas y calificaciones (por nombre de película, movie_id o reviewer_id)
  *     security:
  *       - bearerAuth: []
  *     parameters:
  *       - in: query
  *         name: movie
- *         description: Nombre (o parte del título) de la película
  *         schema:
  *           type: string
- *       - in: query
- *         name: movie_id
- *         schema:
- *           type: integer
- *       - in: query
- *         name: reviewer_id
- *         schema:
- *           type: integer
+ *         description: Nombre o letras de la película (ej. "dune" o "los")
  *     responses:
  *       200:
- *         description: Lista de reseñas y comentarios
+ *         description: Lista de reseñas obtenida correctamente
  *   post:
+ *     summary: Crea una reseña o comentario sobre una película
  *     tags:
  *       - Reviews
- *     summary: Publica una reseña/calificación propia sobre una película
  *     security:
  *       - bearerAuth: []
  *     requestBody:
@@ -53,40 +36,35 @@ router.use(authenticateToken);
  *             required:
  *               - score
  *             properties:
- *               movie_id:
- *                 type: integer
- *                 example: 1
  *               movie_title:
  *                 type: string
- *                 example: Dune
- *               publication_id:
+ *                 example: "Dune: Part Two"
+ *               movie_id:
  *                 type: integer
  *                 example: 1
  *               score:
  *                 type: integer
- *                 minimum: 0
- *                 maximum: 100
- *                 example: 90
+ *                 example: 92
  *               comment:
  *                 type: string
- *                 example: Gran fotografía y ritmo narrativo impecable.
+ *                 example: "Excelente ritmo y fotografía."
  *               review_url:
  *                 type: string
- *                 example: https://cineradar.example.com/reviews/dune-part-two-kevin
+ *                 example: "https://ejemplo.com/resena/dune-2"
  *     responses:
  *       201:
- *         description: Reseña creada
+ *         description: Reseña creada correctamente
  */
-router.get('/', listReviews);
-router.post('/', createReview);
+router.get('/', authenticateToken, reviewController.listReviews);
+router.post('/', authenticateToken, reviewController.createReview);
 
 /**
  * @openapi
  * /api/reviews/{id}:
  *   get:
+ *     summary: Obtiene una reseña por nombre de película o ID
  *     tags:
  *       - Reviews
- *     summary: Obtiene una reseña por ID
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -94,14 +72,16 @@ router.post('/', createReview);
  *         name: id
  *         required: true
  *         schema:
- *           type: integer
+ *           type: string
  *     responses:
  *       200:
- *         description: Detalle de la reseña
+ *         description: Reseña encontrada
+ *       404:
+ *         description: Reseña no encontrada
  *   put:
+ *     summary: Actualiza una reseña propia por nombre de película o ID
  *     tags:
  *       - Reviews
- *     summary: Edita tu propia reseña/comentario (solo el autor)
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -109,16 +89,16 @@ router.post('/', createReview);
  *         name: id
  *         required: true
  *         schema:
- *           type: integer
+ *           type: string
  *     responses:
  *       200:
  *         description: Reseña actualizada
  *       403:
- *         description: Solo el autor puede editar su propia reseña
+ *         description: Solo el autor puede editar su reseña
  *   patch:
+ *     summary: Actualiza parcialmente una reseña propia por nombre de película o ID
  *     tags:
  *       - Reviews
- *     summary: Edita parcialmente tu propia reseña/comentario (solo el autor)
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -126,16 +106,16 @@ router.post('/', createReview);
  *         name: id
  *         required: true
  *         schema:
- *           type: integer
+ *           type: string
  *     responses:
  *       200:
  *         description: Reseña actualizada
  *       403:
- *         description: Solo el autor puede editar su propia reseña
+ *         description: Solo el autor puede editar su reseña
  *   delete:
+ *     summary: Elimina una reseña propia por nombre de película o ID y compacta IDs
  *     tags:
  *       - Reviews
- *     summary: Elimina tu propia reseña/comentario (solo el autor)
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -143,16 +123,16 @@ router.post('/', createReview);
  *         name: id
  *         required: true
  *         schema:
- *           type: integer
+ *           type: string
  *     responses:
  *       200:
  *         description: Reseña eliminada
  *       403:
- *         description: Solo el autor puede eliminar su propia reseña
+ *         description: Solo el autor puede eliminar su reseña
  */
-router.get('/:id', getReviewById);
-router.put('/:id', updateReview);
-router.patch('/:id', updateReview);
-router.delete('/:id', deleteReview);
+router.get('/:id', authenticateToken, reviewController.getReviewById);
+router.put('/:id', authenticateToken, reviewController.updateReview);
+router.patch('/:id', authenticateToken, reviewController.updateReview);
+router.delete('/:id', authenticateToken, reviewController.deleteReview);
 
 module.exports = router;

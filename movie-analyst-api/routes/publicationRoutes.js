@@ -18,7 +18,7 @@ router.use(authenticateToken);
  *   get:
  *     tags:
  *       - Publications
- *     summary: Lista publicaciones (filtrable por nombre o creador)
+ *     summary: Lista o busca publicaciones por nombre o letras
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -26,10 +26,7 @@ router.use(authenticateToken);
  *         name: name
  *         schema:
  *           type: string
- *       - in: query
- *         name: created_by
- *         schema:
- *           type: integer
+ *         description: Nombre o letras de la publicación (ej. "cine")
  *     responses:
  *       200:
  *         description: Lista de publicaciones
@@ -50,13 +47,13 @@ router.use(authenticateToken);
  *             properties:
  *               name:
  *                 type: string
- *                 example: CineRadar
+ *                 example: "CineRadar"
  *               website_url:
  *                 type: string
- *                 example: https://cineradar.example.com
+ *                 example: "https://cineradar.example.com"
  *               avatar_url:
  *                 type: string
- *                 example: https://cineradar.example.com/assets/avatar.png
+ *                 example: "https://cineradar.example.com/assets/avatar.png"
  *     responses:
  *       201:
  *         description: Publicación creada
@@ -70,7 +67,7 @@ router.post('/', createPublication);
  *   get:
  *     tags:
  *       - Publications
- *     summary: Obtiene una publicación por ID
+ *     summary: Obtiene una publicación por nombre o ID
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -78,14 +75,14 @@ router.post('/', createPublication);
  *         name: id
  *         required: true
  *         schema:
- *           type: integer
+ *           type: string
  *     responses:
  *       200:
  *         description: Detalle de la publicación
  *   put:
  *     tags:
  *       - Publications
- *     summary: Actualiza una publicación propia (solo el creador)
+ *     summary: Actualiza una publicación propia por nombre o ID (solo el creador)
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -93,7 +90,7 @@ router.post('/', createPublication);
  *         name: id
  *         required: true
  *         schema:
- *           type: integer
+ *           type: string
  *     responses:
  *       200:
  *         description: Publicación actualizada
@@ -102,7 +99,7 @@ router.post('/', createPublication);
  *   patch:
  *     tags:
  *       - Publications
- *     summary: Actualiza parcialmente una publicación propia (solo el creador)
+ *     summary: Actualiza parcialmente una publicación propia por nombre o ID (solo el creador)
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -110,7 +107,7 @@ router.post('/', createPublication);
  *         name: id
  *         required: true
  *         schema:
- *           type: integer
+ *           type: string
  *     responses:
  *       200:
  *         description: Publicación actualizada
@@ -119,7 +116,7 @@ router.post('/', createPublication);
  *   delete:
  *     tags:
  *       - Publications
- *     summary: Elimina una publicación propia (solo el creador)
+ *     summary: Elimina una publicación propia por nombre o ID y compacta IDs (solo el creador)
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -127,7 +124,7 @@ router.post('/', createPublication);
  *         name: id
  *         required: true
  *         schema:
- *           type: integer
+ *           type: string
  *     responses:
  *       200:
  *         description: Publicación eliminada
