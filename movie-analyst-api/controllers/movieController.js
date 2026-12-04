@@ -17,6 +17,17 @@ function normalizeOptionalString(value) {
   return String(value).trim();
 }
 
+// Normaliza mayúsculas, tildes y caracteres especiales para búsquedas ágiles y limpias
+function normalizeSearchTerm(rawInput) {
+  if (!rawInput) return '';
+  return String(rawInput)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function requireAdmin(req, res) {
   if (!req.user || req.user.role !== 'admin') {
     res.status(403).json({
@@ -29,7 +40,25 @@ function requireAdmin(req, res) {
 
 async function listMovies(req, res, next) {
   try {
-    const [rows] = await pool.query(`
+    const rawQuery = req.query.title ?? req.query.search ?? req.query.q ?? '';
+    const cleanQuery = normalizeSearchTerm(rawQuery);
+
+    const params = [];
+    let whereClause = '';
+
+    if (cleanQuery) {
+      // Si el título en BD tiene caracteres especiales (ej. "Spider-Man: No Way Home"),
+      // buscamos tanto por coincidencia directa como por palabras clave limpias sin función LOWER() en la columna
+      const tokens = cleanQuery.split(' ').filter(Boolean);
+      const tokenConditions = tokens.map(() => 'm.title LIKE ?');
+      whereClause = `WHERE (${tokenConditions.join(' AND ')})`;
+      for (const token of tokens) {
+        params.push(`%${token}%`);
+      }
+    }
+
+    const [rows] = await pool.query(
+      `
       SELECT
         m.id,
         m.title,
@@ -42,6 +71,7 @@ async function listMovies(req, res, next) {
         COUNT(DISTINCT r.id) AS total_reviews
       FROM movies m
       LEFT JOIN reviews r ON r.movie_id = m.id
+      ${whereClause}
       GROUP BY
         m.id,
         m.title,
@@ -51,7 +81,9 @@ async function listMovies(req, res, next) {
         m.created_at,
         m.updated_at
       ORDER BY m.id ASC
-    `);
+    `,
+      params
+    );
 
     const data = rows.map((row) => ({
       ...stripIdsFromMovie(new MovieModel(row)),
@@ -61,6 +93,7 @@ async function listMovies(req, res, next) {
 
     res.status(200).json({
       source: 'mysql-3fn',
+      filter: cleanQuery || null,
       count: data.length,
       data,
     });

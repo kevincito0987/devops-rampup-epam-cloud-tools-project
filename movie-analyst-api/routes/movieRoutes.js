@@ -7,11 +7,22 @@ const { authenticateToken } = require('../middlewares/authMiddleware');
  * @openapi
  * /api/movies:
  *   get:
- *     summary: Obtiene el catálogo de películas normalizado (3FN) con métricas de reseñas
+ *     summary: Lista o busca películas por título/letras con métricas de reseñas
  *     tags:
  *       - Movies
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: title
+ *         schema:
+ *           type: string
+ *         description: Filtra películas cuyo título contenga el texto indicado (ej. "los")
+ *       - in: query
+ *         name: search
+ *         schema:
+ *           type: string
+ *         description: Alias de búsqueda parcial por título
  *     responses:
  *       200:
  *         description: Lista obtenida correctamente
@@ -35,16 +46,16 @@ const { authenticateToken } = require('../middlewares/authMiddleware');
  *             properties:
  *               title:
  *                 type: string
- *                 example: Dune: Part Two
+ *                 example: "Dune: Part Two"
  *               release_year:
  *                 type: integer
  *                 example: 2024
  *               synopsis:
  *                 type: string
- *                 example: Paul Atreides se une a Chani y los Fremen.
+ *                 example: "Paul Atreides se une a Chani y los Fremen."
  *               poster_url:
  *                 type: string
- *                 example: https://ejemplo.com/posters/dune-2.jpg
+ *                 example: "https://ejemplo.com/posters/dune-2.jpg"
  *     responses:
  *       201:
  *         description: Película creada correctamente
