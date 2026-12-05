@@ -15,7 +15,6 @@ export const authService = {
   async login(credentials: LoginCredentials): Promise<AuthSession> {
     const trimmedIdentifier = credentials.usernameOrEmail.trim();
 
-    // Ajusta la ruta si tu backend usa /api/auth/login o /auth/login
     const payload = {
       email: trimmedIdentifier,
       username: trimmedIdentifier,
@@ -24,7 +23,7 @@ export const authService = {
 
     try {
       const { data } = await apiClient.post<LoginApiResponse>(
-        '/api/auth/login',
+        '/api/users/login',
         payload
       );
 
@@ -50,19 +49,28 @@ export const authService = {
     } catch (error) {
       if (isAxiosError(error)) {
         const apiMessage =
-          (error.response?.data as { message?: string; error?: string } | undefined)
-            ?.message ||
-          (error.response?.data as { message?: string; error?: string } | undefined)
-            ?.error;
+          (
+            error.response?.data as
+              | { message?: string; error?: string }
+              | undefined
+          )?.message ||
+          (
+            error.response?.data as
+              | { message?: string; error?: string }
+              | undefined
+          )?.error;
 
         if (error.response?.status === 401) {
           throw new Error(apiMessage || 'Usuario o contraseña incorrectos.');
         }
         if (error.response?.status === 403) {
-          throw new Error(apiMessage || 'Tu cuenta no está activa o no tiene permiso.');
+          throw new Error(
+            apiMessage || 'Tu cuenta no está activa o no tiene permiso.'
+          );
         }
         throw new Error(
-          apiMessage || 'No fue posible conectar con el servidor de autenticación.'
+          apiMessage ||
+            'No fue posible conectar con el servidor de autenticación.'
         );
       }
       throw new Error('Ocurrió un error inesperado al iniciar sesión.');
