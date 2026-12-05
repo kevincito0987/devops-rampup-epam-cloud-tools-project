@@ -8,8 +8,7 @@
     "test": "mocha \"test/**/*.test.js\" --exit",
     "test:unit": "mocha \"test/unit/**/*.test.js\" --exit",
     "test:integration": "mocha \"test/integration/**/*.test.js\" --exit",
-    "test:ci": "mocha \"test/**/*.test.js\" --reporter mocha-junit-reporter --reporter-options mochaFile=./test-results/junit.xml --exit"
-  },
+    "test:ci": "mkdir -p test-results && mocha \"test/**/*.test.js\" --reporter xunit --reporter-options output=./test-results/junit.xml --exit"  },
   "keywords": [],
   "author": "",
   "license": "ISC",

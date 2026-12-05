@@ -1,0 +1,71 @@
+pipeline {
+  agent any
+
+  options {
+    timestamps()
+    disableConcurrentBuilds()
+  }
+
+  environment {
+    APP_DIR = '/workspaces/devops-rampup-epam-cloud-tools-project/movie-analyst-api'
+    DEV_CONTAINER = 'epam-cloud-tools-dev'
+    NODE_ENV = 'test'
+  }
+
+  stages {
+    stage('Checkout') {
+      steps {
+        checkout scm
+      }
+    }
+
+    stage('Verify Containers') {
+      steps {
+        sh '''
+          docker ps --filter "name=${DEV_CONTAINER}" --format "{{.Names}} {{.Status}}"
+          docker exec "${DEV_CONTAINER}" bash -lc "cd ${APP_DIR} && node -v && pnpm -v"
+        '''
+      }
+    }
+
+    stage('Unit Tests') {
+      steps {
+        sh '''
+          docker exec "${DEV_CONTAINER}" bash -lc "cd ${APP_DIR} && pnpm run test:unit"
+        '''
+      }
+    }
+
+    stage('Integration Tests') {
+      steps {
+        withCredentials([
+          string(credentialsId: 'movie-api-test-jwt', variable: 'TEST_JWT_TOKEN')
+        ]) {
+          sh '''
+            docker exec -e TEST_JWT_TOKEN="${TEST_JWT_TOKEN}" -e DB_HOST="mysql" -e DB_PORT="3306" "${DEV_CONTAINER}" bash -lc "
+              cd ${APP_DIR}
+              pnpm run test:ci
+            "
+          '''
+        }
+      }
+    }
+  }
+
+  post {
+    always {
+      sh '''
+        mkdir -p test-results
+        docker cp "${DEV_CONTAINER}:${APP_DIR}/test-results/junit.xml" test-results/junit.xml || true
+      '''
+      junit allowEmptyResults: true, testResults: 'test-results/junit.xml'
+      cleanWs()
+    }
+    success {
+      echo 'Pipeline completado sin DinD: pruebas unitarias y de integracion en verde.'
+    }
+    failure {
+      echo 'Pipeline fallido: revisa la salida de consola o el reporte JUnit.'
+    }
+  }
+}
