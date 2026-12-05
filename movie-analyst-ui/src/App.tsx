@@ -230,14 +230,6 @@ function App({ onNavigate }: AppProps) {
                 Ver Dashboard
               </button>
             </div>
-
-            <p
-              className="text-xs font-mono"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              Destino activo en vista previa: <strong>{selectedDestination}</strong>{' '}
-              · Puertos UI: 5173 | API: 3030
-            </p>
           </div>
 
           {/* Tarjeta lateral estilo showcase */}
