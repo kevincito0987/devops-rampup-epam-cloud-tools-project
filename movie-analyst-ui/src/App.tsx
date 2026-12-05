@@ -1,13 +1,35 @@
 import { useState } from 'react';
 import heroImg from './assets/hero.png';
-import reactLogo from './assets/react.svg';
-import viteLogo from './assets/vite.svg';
 import { useTheme } from './hooks/useTheme';
+import {
+  FEATURED_MOVIE_PREVIEW,
+  LANDING_FEATURES,
+  LANDING_FLOW_STEPS,
+  LANDING_NAV_ITEMS,
+} from './viewModels/landingViewModel';
 import './App.css';
 
-function App() {
-  const [count, setCount] = useState(0);
+export type AppDestination =
+  | 'landing'
+  | 'login'
+  | 'register'
+  | 'dashboard'
+  | 'publications'
+  | 'movie-detail';
+
+interface AppProps {
+  onNavigate?: (destination: AppDestination, movieId?: number) => void;
+}
+
+function App({ onNavigate }: AppProps) {
   const { isDark, toggleTheme } = useTheme();
+  const [selectedDestination, setSelectedDestination] =
+    useState<AppDestination>('landing');
+
+  const handleGo = (destination: AppDestination, movieId?: number) => {
+    setSelectedDestination(destination);
+    onNavigate?.(destination, movieId);
+  };
 
   return (
     <div
@@ -17,25 +39,35 @@ function App() {
         color: 'var(--text-primary)',
       }}
     >
-      {/* Navbar con identidad EPAM | CinemaPulse Studio y switch de tema */}
+      {/* Navbar con marca EPAM | CinemaPulse Studio, navegación y switch Claro/Oscuro */}
       <header
         className="sticky top-0 z-20 w-full backdrop-blur-md border-b transition-colors duration-200"
         style={{
-          backgroundColor: 'color-mix(in srgb, var(--bg-surface) 88%, transparent)',
+          backgroundColor:
+            'color-mix(in srgb, var(--bg-surface) 88%, transparent)',
           borderColor: 'var(--border-subtle)',
         }}
       >
-        <div className="max-w-5xl mx-auto px-4 h-16 flex items-center justify-between gap-4">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            <span
-              className="text-base sm:text-lg font-bold tracking-tight whitespace-nowrap"
-              style={{ color: 'var(--text-primary)' }}
+            <button
+              type="button"
+              onClick={() => handleGo('landing')}
+              className="flex items-center gap-2 text-left cursor-pointer shrink-0"
             >
-              EPAM <span style={{ color: 'var(--border-subtle)' }}>|</span>{' '}
-              <span style={{ color: 'var(--brand-primary)' }}>CinemaPulse</span>
-            </span>
+              <span
+                className="text-base sm:text-lg font-bold tracking-tight whitespace-nowrap"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                EPAM <span style={{ color: 'var(--border-subtle)' }}>|</span>{' '}
+                <span style={{ color: 'var(--brand-primary)' }}>
+                  CinemaPulse
+                </span>
+              </span>
+            </button>
+
             <span
-              className="hidden md:inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border truncate"
+              className="hidden xl:inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border truncate"
               style={{
                 backgroundColor: 'var(--bg-accent-soft)',
                 color: 'var(--text-secondary)',
@@ -46,65 +78,105 @@ function App() {
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label={isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-medium border transition active:scale-95 cursor-pointer shrink-0"
-            style={{
-              backgroundColor: 'var(--bg-accent-soft)',
-              color: 'var(--text-primary)',
-              borderColor: 'var(--border-subtle)',
-            }}
+          <nav
+            aria-label="Secciones de la landing"
+            className="hidden md:flex items-center gap-6 text-sm font-medium"
           >
-            <span aria-hidden="true">{isDark ? '☀️' : '🌙'}</span>
-            <span>{isDark ? 'Modo Claro' : 'Modo Oscuro'}</span>
-          </button>
+            {LANDING_NAV_ITEMS.map((item) => (
+              <a
+                key={item.id}
+                href={`#${item.id}`}
+                className="transition-opacity hover:opacity-80"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                {item.label}
+              </a>
+            ))}
+          </nav>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => handleGo('login')}
+              className="hidden sm:inline-flex items-center px-3.5 py-2 rounded-xl text-sm font-medium border transition active:scale-95 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--bg-surface)',
+                color: 'var(--text-primary)',
+                borderColor: 'var(--border-subtle)',
+              }}
+            >
+              Iniciar sesión
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleGo('register')}
+              className="inline-flex items-center px-3.5 py-2 rounded-xl text-sm font-semibold transition active:scale-95 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--brand-primary)',
+                color: isDark ? '#090b0e' : '#ffffff',
+              }}
+            >
+              Registrarse
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={
+                isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium border transition active:scale-95 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--bg-accent-soft)',
+                color: 'var(--text-primary)',
+                borderColor: 'var(--border-subtle)',
+              }}
+            >
+              <span aria-hidden="true">{isDark ? '☀️' : '🌙'}</span>
+              <span className="hidden lg:inline">
+                {isDark ? 'Modo Claro' : 'Modo Oscuro'}
+              </span>
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* Contenido principal */}
-      <main className="flex-1 flex flex-col items-center justify-between px-4 py-12">
-        <section
-          id="center"
-          className="w-full max-w-3xl flex flex-col items-center text-center gap-6"
-        >
-          <div
-            className="relative flex items-center justify-center gap-4 p-6 rounded-2xl border shadow-lg transition-colors duration-200"
-            style={{
-              backgroundColor: 'var(--bg-surface)',
-              borderColor: 'var(--border-subtle)',
-            }}
-          >
-            <img
-              src={heroImg}
-              className="w-28 h-28 object-contain rounded-xl"
-              width="170"
-              height="179"
-              alt=""
-            />
-            <img
-              src={reactLogo}
-              className="w-14 h-14 animate-spin [animation-duration:12s]"
-              alt="React logo"
-            />
-            <img
-              src={viteLogo}
-              className="w-14 h-14 transition-transform duration-300 hover:scale-110"
-              alt="Vite logo"
-            />
-          </div>
+      {/* Cuerpo principal de la Landing Page */}
+      <main className="flex-1">
+        {/* Hero */}
+        <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-12 pb-16 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+          <div className="lg:col-span-7 flex flex-col items-start text-left gap-5">
+            <div
+              className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium border"
+              style={{
+                backgroundColor: 'var(--bg-accent-soft)',
+                color: 'var(--brand-primary)',
+                borderColor: 'var(--border-subtle)',
+              }}
+            >
+              <span>React · TypeScript · Vite · Axios · Patrón CVVM</span>
+            </div>
 
-          <div className="space-y-2">
             <h1
-              className="text-4xl md:text-5xl font-bold tracking-tight"
+              className="text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight leading-tight"
               style={{ color: 'var(--text-primary)' }}
             >
-              CinemaPulse{' '}
-              <span style={{ color: 'var(--brand-secondary)' }}>Studio</span>
+              Explora películas, reseñas y análisis en{' '}
+              <span style={{ color: 'var(--brand-secondary)' }}>
+                CinemaPulse Studio
+              </span>
             </h1>
-            <p style={{ color: 'var(--text-secondary)' }}>
-              Edit{' '}
+
+            <p
+              className="text-base sm:text-lg max-w-2xl leading-relaxed"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              Plataforma frontend de{' '}
+              <strong style={{ color: 'var(--text-primary)' }}>
+                Movie Analyst
+              </strong>{' '}
+              integrada con{' '}
               <code
                 className="px-1.5 py-0.5 rounded font-mono text-sm border"
                 style={{
@@ -113,245 +185,315 @@ function App() {
                   borderColor: 'var(--border-subtle)',
                 }}
               >
-                src/App.tsx
-              </code>{' '}
-              and save to test{' '}
-              <code
-                className="px-1.5 py-0.5 rounded font-mono text-sm border"
-                style={{
-                  backgroundColor: 'var(--bg-accent-soft)',
-                  color: 'var(--brand-primary)',
-                  borderColor: 'var(--border-subtle)',
-                }}
-              >
-                HMR
+                /api/movies
               </code>
+              : descubre las películas más vistas, revisa publicaciones, califica
+              con estrellas y participa en los comentarios de cada título.
+            </p>
+
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => handleGo('login')}
+                className="px-5 py-3 rounded-xl text-sm font-semibold shadow-md transition active:scale-95 cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--brand-primary)',
+                  color: isDark ? '#090b0e' : '#ffffff',
+                }}
+              >
+                Entrar al catálogo (Login)
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleGo('register')}
+                className="px-5 py-3 rounded-xl text-sm font-semibold border transition active:scale-95 cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  color: 'var(--text-primary)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                Crear cuenta (Register)
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleGo('dashboard')}
+                className="px-4 py-3 rounded-xl text-sm font-medium border transition active:scale-95 cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--bg-accent-soft)',
+                  color: 'var(--text-primary)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                Ver Dashboard
+              </button>
+            </div>
+
+            <p
+              className="text-xs font-mono"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              Destino activo en vista previa: <strong>{selectedDestination}</strong>{' '}
+              · Puertos UI: 5173 | API: 3030
             </p>
           </div>
 
-          <button
-            type="button"
-            className="px-5 py-2.5 rounded-xl font-mono font-medium shadow-md transition active:scale-95 cursor-pointer"
-            style={{
-              backgroundColor: 'var(--brand-primary)',
-              color: isDark ? '#090b0e' : '#ffffff',
-            }}
-            onClick={() => setCount((c) => c + 1)}
-          >
-            Count is {count}
-          </button>
+          {/* Tarjeta lateral estilo showcase */}
+          <div className="lg:col-span-5">
+            <div
+              className="rounded-2xl border p-5 sm:p-6 shadow-lg flex flex-col gap-4 transition-colors duration-200"
+              style={{
+                backgroundColor: 'var(--bg-surface)',
+                borderColor: 'var(--border-subtle)',
+              }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className="text-xs font-semibold px-2.5 py-1 rounded-lg border"
+                  style={{
+                    backgroundColor: 'var(--bg-accent-soft)',
+                    color: 'var(--brand-primary)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  {FEATURED_MOVIE_PREVIEW.viewsLabel}
+                </span>
+                <span
+                  className="text-sm font-semibold"
+                  style={{ color: 'var(--star-rating)' }}
+                >
+                  ★ {FEATURED_MOVIE_PREVIEW.rating}
+                </span>
+              </div>
+
+              <div
+                className="rounded-xl overflow-hidden border p-4 flex items-center justify-center"
+                style={{
+                  backgroundColor: 'var(--bg-accent-soft)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                <img
+                  src={heroImg}
+                  alt={FEATURED_MOVIE_PREVIEW.title}
+                  className="w-40 h-40 object-contain rounded-lg"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <p
+                  className="text-xs font-medium"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  {FEATURED_MOVIE_PREVIEW.genre} · {FEATURED_MOVIE_PREVIEW.year}
+                </p>
+                <h2
+                  className="text-xl font-bold"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  {FEATURED_MOVIE_PREVIEW.title}
+                </h2>
+                <p
+                  className="text-sm leading-relaxed"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  {FEATURED_MOVIE_PREVIEW.synopsis}
+                </p>
+              </div>
+
+              <div className="pt-2 flex flex-wrap gap-2.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleGo('movie-detail', FEATURED_MOVIE_PREVIEW.id)
+                  }
+                  className="flex-1 px-4 py-2.5 rounded-xl text-sm font-semibold text-center transition active:scale-95 cursor-pointer"
+                  style={{
+                    backgroundColor: 'var(--brand-primary)',
+                    color: isDark ? '#090b0e' : '#ffffff',
+                  }}
+                >
+                  Ver reseñas y comentarios
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleGo('publications')}
+                  className="px-4 py-2.5 rounded-xl text-sm font-medium border transition active:scale-95 cursor-pointer"
+                  style={{
+                    backgroundColor: 'var(--bg-accent-soft)',
+                    color: 'var(--text-primary)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  Publicaciones
+                </button>
+              </div>
+            </div>
+          </div>
         </section>
 
-        <div
-          className="w-full max-w-4xl border-t my-10"
-          style={{ borderColor: 'var(--border-subtle)' }}
-        />
-
+        {/* Capacidades de la plataforma */}
         <section
-          id="next-steps"
-          className="w-full max-w-4xl grid grid-cols-1 md:grid-cols-2 gap-6 text-left"
+          id="features"
+          className="max-w-6xl mx-auto px-4 sm:px-6 py-12 border-t"
+          style={{ borderColor: 'var(--border-subtle)' }}
+        >
+          <div className="max-w-2xl mb-8 space-y-2">
+            <span
+              className="text-xs font-semibold uppercase tracking-wider"
+              style={{ color: 'var(--brand-primary)' }}
+            >
+              Experiencia de producto
+            </span>
+            <h2
+              className="text-2xl sm:text-3xl font-bold tracking-tight"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              Todo el ciclo de descubrimiento y crítica en una sola UI
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {LANDING_FEATURES.map((feature) => (
+              <article
+                key={feature.id}
+                className="p-6 rounded-2xl border flex flex-col gap-3 transition-colors duration-200"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                <span
+                  className="self-start text-xs font-medium px-2.5 py-1 rounded-md border"
+                  style={{
+                    backgroundColor: 'var(--bg-accent-soft)',
+                    color: 'var(--brand-primary)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  {feature.tag}
+                </span>
+                <h3
+                  className="text-lg font-semibold"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  {feature.title}
+                </h3>
+                <p
+                  className="text-sm leading-relaxed"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  {feature.description}
+                </p>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        {/* Arquitectura CVVM y flujo hacia Login, Register, Dashboard, Publicaciones y Detalle */}
+        <section
+          id="architecture"
+          className="max-w-6xl mx-auto px-4 sm:px-6 py-12 border-t"
+          style={{ borderColor: 'var(--border-subtle)' }}
         >
           <div
-            id="docs"
-            className="p-6 rounded-2xl border flex flex-col gap-4 transition-colors duration-200"
+            id="flow"
+            className="rounded-2xl border p-6 sm:p-8 flex flex-col gap-6 transition-colors duration-200"
             style={{
               backgroundColor: 'var(--bg-surface)',
               borderColor: 'var(--border-subtle)',
             }}
           >
-            <div className="flex items-start gap-3">
-              <svg
-                className="w-6 h-6 shrink-0 mt-0.5"
-                style={{ color: 'var(--brand-primary)' }}
-                role="presentation"
-                aria-hidden="true"
-              >
-                <use href="./icons.svg#documentation-icon"></use>
-              </svg>
-              <div>
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+              <div className="space-y-1.5">
+                <span
+                  className="text-xs font-semibold uppercase tracking-wider"
+                  style={{ color: 'var(--brand-secondary)' }}
+                >
+                  Arquitectura CVVM · Flujo de Navegación
+                </span>
                 <h2
-                  className="text-xl font-semibold"
+                  className="text-2xl sm:text-3xl font-bold tracking-tight"
                   style={{ color: 'var(--text-primary)' }}
                 >
-                  Documentation
+                  Containers, ViewModels y Views desacoplados
                 </h2>
-                <p
-                  className="text-sm mt-1"
-                  style={{ color: 'var(--text-secondary)' }}
-                >
-                  Your questions, answered
-                </p>
               </div>
-            </div>
-
-            <ul className="flex flex-wrap gap-2.5 mt-2 p-0 list-none">
-              <li>
-                <a
-                  href="https://vite.dev/"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium border transition"
-                  style={{
-                    backgroundColor: 'var(--bg-accent-soft)',
-                    color: 'var(--text-primary)',
-                    borderColor: 'var(--border-subtle)',
-                  }}
-                >
-                  <img className="w-4 h-4" src={viteLogo} alt="" />
-                  Explore Vite
-                </a>
-              </li>
-              <li>
-                <a
-                  href="https://react.dev/"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium border transition"
-                  style={{
-                    backgroundColor: 'var(--bg-accent-soft)',
-                    color: 'var(--text-primary)',
-                    borderColor: 'var(--border-subtle)',
-                  }}
-                >
-                  <img className="w-4 h-4" src={reactLogo} alt="" />
-                  Learn more
-                </a>
-              </li>
-            </ul>
-          </div>
-
-          <div
-            id="social"
-            className="p-6 rounded-2xl border flex flex-col gap-4 transition-colors duration-200"
-            style={{
-              backgroundColor: 'var(--bg-surface)',
-              borderColor: 'var(--border-subtle)',
-            }}
-          >
-            <div className="flex items-start gap-3">
-              <svg
-                className="w-6 h-6 shrink-0 mt-0.5"
-                style={{ color: 'var(--brand-secondary)' }}
-                role="presentation"
-                aria-hidden="true"
+              <p
+                className="text-sm max-w-md"
+                style={{ color: 'var(--text-secondary)' }}
               >
-                <use href="/icons.svg#social-icon"></use>
-              </svg>
-              <div>
-                <h2
-                  className="text-xl font-semibold"
-                  style={{ color: 'var(--text-primary)' }}
-                >
-                  Connect with us
-                </h2>
-                <p
-                  className="text-sm mt-1"
-                  style={{ color: 'var(--text-secondary)' }}
-                >
-                  Join the Vite community
-                </p>
-              </div>
+                Cada vista separa la carga de datos (`containers`), la lógica
+                pura (`viewmodels`) y la presentación visual (`components`).
+              </p>
             </div>
 
-            <ul className="grid grid-cols-2 gap-2.5 mt-2 p-0 list-none">
-              <li>
-                <a
-                  href="https://github.com/vitejs/vite"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium border transition"
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {LANDING_FLOW_STEPS.map((item) => (
+                <div
+                  key={item.step}
+                  className="p-5 rounded-xl border flex flex-col justify-between gap-3"
                   style={{
                     backgroundColor: 'var(--bg-accent-soft)',
-                    color: 'var(--text-primary)',
                     borderColor: 'var(--border-subtle)',
                   }}
                 >
-                  <svg
-                    className="w-4 h-4 shrink-0"
-                    role="presentation"
-                    aria-hidden="true"
+                  <div className="space-y-2">
+                    <span
+                      className="text-xs font-mono font-bold"
+                      style={{ color: 'var(--brand-primary)' }}
+                    >
+                      PASO {item.step}
+                    </span>
+                    <h3
+                      className="text-base font-semibold"
+                      style={{ color: 'var(--text-primary)' }}
+                    >
+                      {item.title}
+                    </h3>
+                    <p
+                      className="text-sm leading-relaxed"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      {item.summary}
+                    </p>
+                  </div>
+                  <code
+                    className="text-xs font-mono"
+                    style={{ color: 'var(--text-primary)' }}
                   >
-                    <use href="./icons.svg#github-icon"></use>
-                  </svg>
-                  GitHub
-                </a>
-              </li>
-              <li>
-                <a
-                  href="https://chat.vite.dev/"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium border transition"
-                  style={{
-                    backgroundColor: 'var(--bg-accent-soft)',
-                    color: 'var(--text-primary)',
-                    borderColor: 'var(--border-subtle)',
-                  }}
-                >
-                  <svg
-                    className="w-4 h-4 shrink-0"
-                    role="presentation"
-                    aria-hidden="true"
-                  >
-                    <use href="/icons.svg#discord-icon"></use>
-                  </svg>
-                  Discord
-                </a>
-              </li>
-              <li>
-                <a
-                  href="https://x.com/vite_js"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium border transition"
-                  style={{
-                    backgroundColor: 'var(--bg-accent-soft)',
-                    color: 'var(--text-primary)',
-                    borderColor: 'var(--border-subtle)',
-                  }}
-                >
-                  <svg
-                    className="w-4 h-4 shrink-0"
-                    role="presentation"
-                    aria-hidden="true"
-                  >
-                    <use href="/icons.svg#x-icon"></use>
-                  </svg>
-                  X.com
-                </a>
-              </li>
-              <li>
-                <a
-                  href="https://bsky.app/profile/vite.dev"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium border transition"
-                  style={{
-                    backgroundColor: 'var(--bg-accent-soft)',
-                    color: 'var(--text-primary)',
-                    borderColor: 'var(--border-subtle)',
-                  }}
-                >
-                  <svg
-                    className="w-4 h-4 shrink-0"
-                    role="presentation"
-                    aria-hidden="true"
-                  >
-                    <use href="./icons.svg#bluesky-icon"></use>
-                  </svg>
-                  Bluesky
-                </a>
-              </li>
-            </ul>
+                    {item.routeHint}
+                  </code>
+                </div>
+              ))}
+            </div>
           </div>
         </section>
-
-        <div
-          className="w-full max-w-4xl border-t my-10"
-          style={{ borderColor: 'var(--border-subtle)' }}
-        />
-        <section id="spacer" className="h-12" />
       </main>
+
+      {/* Footer */}
+      <footer
+        className="border-t py-6 px-4 sm:px-6 transition-colors duration-200"
+        style={{
+          backgroundColor: 'var(--bg-surface)',
+          borderColor: 'var(--border-subtle)',
+          color: 'var(--text-secondary)',
+        }}
+      >
+        <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-sm">
+          <span>
+            <strong style={{ color: 'var(--text-primary)' }}>
+              EPAM | CinemaPulse Studio
+            </strong>{' '}
+            — Movie Analyst Frontend
+          </span>
+          <span className="text-xs font-mono">
+            Dark default · Light EPAM Campus theme ready
+          </span>
+        </div>
+      </footer>
     </div>
   );
 }
