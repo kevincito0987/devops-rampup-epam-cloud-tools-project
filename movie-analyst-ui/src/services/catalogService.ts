@@ -117,4 +117,51 @@ export const catalogService = {
       );
     }
   },
+  async getReviewsByMovieTitle(movieTitle: string): Promise<MovieReview[]> {
+    const cleanTitle = movieTitle.trim();
+    if (!cleanTitle) return [];
+
+    try {
+      const { data } = await apiClient.get('/api/reviews', {
+        params: { title: cleanTitle },
+      });
+
+      const list = Array.isArray(data)
+        ? data
+        : Array.isArray(data?.data)
+          ? data.data
+          : [];
+
+      const normalizedTitle = cleanTitle.toLowerCase();
+
+      return list
+        .filter((item: Record<string, unknown>) => {
+          const itemTitle = String(
+            item.movie_title ?? item.title ?? ''
+          ).toLowerCase();
+          return !itemTitle || itemTitle.includes(normalizedTitle);
+        })
+        .map((item: Record<string, unknown>, idx: number) => ({
+          id: item.id !== undefined ? Number(item.id) : undefined,
+          movie_id:
+            item.movie_id !== undefined ? Number(item.movie_id) : undefined,
+          reviewer_id:
+            item.reviewer_id !== undefined
+              ? Number(item.reviewer_id)
+              : undefined,
+          reviewer_name:
+            (item.reviewer_name as string | undefined) ??
+            (item.user_name as string | undefined) ??
+            (item.display_name as string | undefined) ??
+            `Crítico #${idx + 1}`,
+          publication_name: item.publication_name as string | undefined,
+          score: Number(item.score ?? 0),
+          comment: (item.comment as string | null | undefined) ?? null,
+          review_url: (item.review_url as string | null | undefined) ?? null,
+          created_at: item.created_at as string | undefined,
+        }));
+    } catch {
+      return [];
+    }
+  },
 };

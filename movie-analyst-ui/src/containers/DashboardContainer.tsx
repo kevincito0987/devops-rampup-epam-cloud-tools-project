@@ -70,13 +70,30 @@ export function DashboardContainer() {
   const handleSelectMovie = async (movie: NormalizedMovie) => {
     setIsLoadingDetail(true);
     setDetailError(null);
+    setSelectedMovie(movie);
+
     try {
       if (movie.resolvedId) {
         const fullMovie = await catalogService.getMovieById(movie.resolvedId);
         setSelectedMovie(fullMovie);
       } else {
-        // Como el backend omite IDs, abrimos la info disponible sin provocar 400
-        setSelectedMovie(movie);
+        const fetchedReviews = await catalogService.getReviewsByMovieTitle(
+          movie.title
+        );
+        if (fetchedReviews.length > 0) {
+          setSelectedMovie((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  reviews: fetchedReviews,
+                  total_reviews: Math.max(
+                    Number(prev.total_reviews ?? prev.reviews_count ?? 0),
+                    fetchedReviews.length
+                  ),
+                }
+              : prev
+          );
+        }
       }
     } catch (err) {
       setDetailError(
