@@ -5,6 +5,7 @@ const { UserModel } = require('../models/userModel');
 
 const SALT_ROUNDS = 10;
 const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret-change-in-prod';
+const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '1h';
 const ALLOWED_USER_ROLES = ['user', 'analyst'];
 
 async function attachPublicationsToUsers(userRows) {
@@ -91,11 +92,16 @@ async function login(req, res, next) {
     const token = jwt.sign(
       { sub: user.id, email: user.email, role: user.role },
       JWT_SECRET,
-      { expiresIn: '24h' }
+      { expiresIn: JWT_EXPIRES_IN }
     );
+
+    const decoded = jwt.decode(token);
+    const expiresAt = decoded && decoded.exp ? decoded.exp * 1000 : null;
 
     return res.status(200).json({
       token,
+      expiresIn: JWT_EXPIRES_IN,
+      expiresAt,
       user: formatSafeUserWithoutId(user),
     });
   } catch (error) {
