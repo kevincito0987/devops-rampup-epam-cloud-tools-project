@@ -118,3 +118,12 @@ CREATE INDEX idx_publications_created_by_id
 
 CREATE INDEX idx_publications_name
   ON publications (name);
+
+CREATE INDEX idx_watch_sources_movie_id
+  ON movie_watch_sources (movie_id, id);
+
+CREATE INDEX idx_watch_sources_movie_provider_type
+  ON movie_watch_sources (movie_id, provider_name, source_type);
+
+CREATE INDEX idx_movies_title
+  ON movies (title);
