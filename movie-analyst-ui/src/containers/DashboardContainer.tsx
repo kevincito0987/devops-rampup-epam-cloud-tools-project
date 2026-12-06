@@ -7,12 +7,15 @@ import type { MovieItem, PublicationItem } from '../types/catalog';
 import {
   buildDashboardMovies,
   buildLatestPublications,
+  type DashboardTab,
   type MovieSortMode,
+  type NormalizedMovie,
 } from '../viewModels/dashboardViewModel';
 
 export function DashboardContainer() {
   const { isDark } = useTheme();
 
+  const [activeTab, setActiveTab] = useState<DashboardTab>('movies');
   const [rawMovies, setRawMovies] = useState<MovieItem[]>([]);
   const [rawPublications, setRawPublications] = useState<PublicationItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -64,12 +67,17 @@ export function DashboardContainer() {
 
   const featuredMovie = filteredMovies[0] ?? null;
 
-  const handleSelectMovie = async (movieId: number) => {
+  const handleSelectMovie = async (movie: NormalizedMovie) => {
     setIsLoadingDetail(true);
     setDetailError(null);
     try {
-      const fullMovie = await catalogService.getMovieById(movieId);
-      setSelectedMovie(fullMovie);
+      if (movie.resolvedId) {
+        const fullMovie = await catalogService.getMovieById(movie.resolvedId);
+        setSelectedMovie(fullMovie);
+      } else {
+        // Como el backend omite IDs, abrimos la info disponible sin provocar 400
+        setSelectedMovie(movie);
+      }
     } catch (err) {
       setDetailError(
         err instanceof Error
@@ -88,6 +96,8 @@ export function DashboardContainer() {
 
   return (
     <DashboardView
+      activeTab={activeTab}
+      onTabChange={setActiveTab}
       featuredMovie={featuredMovie}
       movies={filteredMovies}
       publications={latestPublications}

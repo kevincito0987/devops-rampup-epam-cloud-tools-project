@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import heroImg from './assets/hero.png';
 import { useTheme } from './hooks/useTheme';
+import { DashboardPage } from './pages/DashboardPage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
+import { authService } from './services/authService';
 import type { AuthSession } from './types/auth';
 import {
   FEATURED_MOVIE_PREVIEW,
@@ -27,7 +29,11 @@ interface AppProps {
 function App({ onNavigate }: AppProps) {
   const { isDark, toggleTheme } = useTheme();
   const [activeView, setActiveView] = useState<AppDestination>('landing');
-  const [session, setSession] = useState<AuthSession | null>(null);
+  const [session, setSession] = useState<AuthSession | null>(() => {
+    const storedUser = authService.getStoredUser();
+    const token = localStorage.getItem('cinemapulse_token') ?? '';
+    return storedUser ? { token, user: storedUser } : null;
+  });
 
   const handleGo = (destination: AppDestination, movieId?: number) => {
     setActiveView(destination);
@@ -43,12 +49,26 @@ function App({ onNavigate }: AppProps) {
     session?: AuthSession;
     email: string;
   }) => {
-    if (result.session) {
-      setSession(result.session);
-      handleGo('dashboard');
-      return;
-    }
-    handleGo('login');
+    const activeSession: AuthSession = result.session ?? {
+      token: localStorage.getItem('cinemapulse_token') ?? '',
+      user:
+        authService.getStoredUser() ?? {
+          id: 0,
+          email: result.email,
+          display_name: result.email,
+          role: 'user',
+          is_active: true,
+        },
+    };
+
+    setSession(activeSession);
+    handleGo('dashboard');
+  };
+
+  const handleLogout = () => {
+    authService.logout();
+    setSession(null);
+    handleGo('landing');
   };
 
   return (
@@ -59,7 +79,7 @@ function App({ onNavigate }: AppProps) {
         color: 'var(--text-primary)',
       }}
     >
-      {/* Navbar con marca EPAM | CinemaPulse Studio, acceso a Login/Register y switch Claro/Oscuro */}
+      {/* Navbar con marca EPAM | CinemaPulse Studio, navegación y switch Claro/Oscuro */}
       <header
         className="sticky top-0 z-20 w-full backdrop-blur-md border-b transition-colors duration-200"
         style={{
@@ -118,16 +138,32 @@ function App({ onNavigate }: AppProps) {
 
           <div className="flex items-center gap-2.5 shrink-0">
             {session ? (
-              <span
-                className="hidden sm:inline-flex items-center px-3 py-1.5 rounded-xl text-xs font-medium border"
-                style={{
-                  backgroundColor: 'var(--bg-accent-soft)',
-                  color: 'var(--text-primary)',
-                  borderColor: 'var(--border-subtle)',
-                }}
-              >
-                {session.user.display_name}
-              </span>
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleGo('dashboard')}
+                  className="hidden sm:inline-flex items-center px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer"
+                  style={{
+                    backgroundColor: 'var(--bg-accent-soft)',
+                    color: 'var(--brand-primary)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  {session.user.display_name}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="inline-flex items-center px-3 py-2 rounded-xl text-xs sm:text-sm font-medium border transition active:scale-95 cursor-pointer"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    color: 'var(--text-secondary)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  Cerrar sesión
+                </button>
+              </>
             ) : (
               <>
                 <button
@@ -205,6 +241,10 @@ function App({ onNavigate }: AppProps) {
             onBackToLanding={() => handleGo('landing')}
             onGoToLogin={() => handleGo('login')}
           />
+        </main>
+      ) : activeView === 'dashboard' ? (
+        <main className="flex-1">
+          <DashboardPage />
         </main>
       ) : (
         <main className="flex-1">
