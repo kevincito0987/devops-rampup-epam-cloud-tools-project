@@ -1,6 +1,27 @@
 const { pool } = require('../config/db');
 const { ReviewModel } = require('../models/reviewModel');
 
+const HYDRATED_REVIEW_SELECT = `
+  SELECT
+    m.title AS movie_title,
+    m.release_year AS movie_release_year,
+    r.name AS reviewer_name,
+    r.avatar_url AS reviewer_avatar_url,
+    p.name AS publication_name,
+    rv.score,
+    rv.review_url,
+    rv.comment,
+    u.display_name AS author_name,
+    u.role AS author_role,
+    rv.created_at,
+    rv.updated_at
+  FROM reviews rv
+  INNER JOIN movies m ON m.id = rv.movie_id
+  INNER JOIN reviewers r ON r.id = rv.reviewer_id
+  INNER JOIN publications p ON p.id = r.publication_id
+  LEFT JOIN users u ON u.id = rv.created_by
+`;
+
 function parsePositiveInt(value) {
   const parsed = Number(value);
   return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
@@ -47,7 +68,14 @@ function formatReviewWithoutIds(row) {
   };
 }
 
-// Resuelve una review por :id numérico o por nombre de película (movie / movie_title / title)
+async function fetchHydratedReviewById(executor, reviewId) {
+  const [rows] = await executor.query(
+    `${HYDRATED_REVIEW_SELECT} WHERE rv.id = ? LIMIT 1`,
+    [reviewId]
+  );
+  return rows[0] || null;
+}
+
 async function resolveTargetReview(conn, req, { preferOwnedByUser = false } = {}) {
   const numericId = parsePositiveInt(req.params.id ?? req.query.id ?? req.body.id);
   if (numericId) {
@@ -62,7 +90,9 @@ async function resolveTargetReview(conn, req, { preferOwnedByUser = false } = {}
   }
 
   const rawMovieName =
-    (req.params.id && !parsePositiveInt(req.params.id) ? decodeURIComponent(req.params.id) : '') ||
+    (req.params.id && !parsePositiveInt(req.params.id)
+      ? decodeURIComponent(req.params.id)
+      : '') ||
     req.query.movie ||
     req.query.title ||
     req.body.movie ||
@@ -149,24 +179,7 @@ async function listReviews(req, res, next) {
     const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
 
     const [rows] = await pool.query(
-      `SELECT
-         m.title AS movie_title,
-         m.release_year AS movie_release_year,
-         r.name AS reviewer_name,
-         r.avatar_url AS reviewer_avatar_url,
-         p.name AS publication_name,
-         rv.score,
-         rv.review_url,
-         rv.comment,
-         u.display_name AS author_name,
-         u.role AS author_role,
-         rv.created_at,
-         rv.updated_at
-       FROM reviews rv
-       INNER JOIN movies m ON m.id = rv.movie_id
-       INNER JOIN reviewers r ON r.id = rv.reviewer_id
-       INNER JOIN publications p ON p.id = r.publication_id
-       LEFT JOIN users u ON u.id = rv.created_by
+      `${HYDRATED_REVIEW_SELECT}
        ${whereClause}
        ORDER BY rv.created_at DESC, rv.id DESC`,
       params
@@ -194,32 +207,13 @@ async function getReviewById(req, res, next) {
       return res.status(404).json({ message: 'Review not found' });
     }
 
-    const [rows] = await pool.query(
-      `SELECT
-         m.title AS movie_title,
-         m.release_year AS movie_release_year,
-         r.name AS reviewer_name,
-         r.avatar_url AS reviewer_avatar_url,
-         p.name AS publication_name,
-         rv.score,
-         rv.review_url,
-         rv.comment,
-         u.display_name AS author_name,
-         u.role AS author_role,
-         rv.created_at,
-         rv.updated_at
-       FROM reviews rv
-       INNER JOIN movies m ON m.id = rv.movie_id
-       INNER JOIN reviewers r ON r.id = rv.reviewer_id
-       INNER JOIN publications p ON p.id = r.publication_id
-       LEFT JOIN users u ON u.id = rv.created_by
-       WHERE rv.id = ?
-       LIMIT 1`,
-      [review.id]
-    );
+    const row = await fetchHydratedReviewById(pool, review.id);
+    if (!row) {
+      return res.status(404).json({ message: 'Review not found' });
+    }
 
     return res.status(200).json({
-      data: formatReviewWithoutIds(rows[0]),
+      data: formatReviewWithoutIds(row),
     });
   } catch (error) {
     next(error);
@@ -268,54 +262,49 @@ async function createReview(req, res, next) {
       });
     }
 
-    const [movieExists] = await conn.query('SELECT id FROM movies WHERE id = ? LIMIT 1', [
-      targetMovieId,
+    const currentUserId = Number(req.user.id);
+    const parsedPublicationId = parsePositiveInt(publication_id);
+
+    const [[movieExists], [userRows], pubCandidates] = await Promise.all([
+      conn.query('SELECT id FROM movies WHERE id = ? LIMIT 1', [targetMovieId]).then(([r]) => r),
+      conn
+        .query('SELECT id, display_name, role FROM users WHERE id = ? LIMIT 1', [currentUserId])
+        .then(([r]) => r),
+      parsedPublicationId
+        ? conn
+            .query('SELECT id, avatar_url FROM publications WHERE id = ? LIMIT 1', [
+              parsedPublicationId,
+            ])
+            .then(([r]) => r)
+        : conn
+            .query(
+              `SELECT id, avatar_url
+               FROM publications
+               ORDER BY (created_by = ?) DESC, id ASC
+               LIMIT 1`,
+              [currentUserId]
+            )
+            .then(([r]) => r),
     ]);
+
     if (!movieExists.length) {
       return res.status(404).json({ message: 'Movie not found' });
     }
-
-    const currentUserId = Number(req.user.id);
-    const [userRows] = await conn.query(
-      'SELECT id, display_name, role FROM users WHERE id = ? LIMIT 1',
-      [currentUserId]
-    );
     if (!userRows.length) {
       return res.status(404).json({ message: 'Authenticated user not found' });
     }
-    const currentUser = userRows[0];
-
-    let targetPublicationId = parsePositiveInt(publication_id);
-    if (!targetPublicationId) {
-      const [userPubs] = await conn.query(
-        'SELECT id, avatar_url FROM publications WHERE created_by = ? ORDER BY id ASC LIMIT 1',
-        [currentUserId]
-      );
-      if (userPubs.length) {
-        targetPublicationId = userPubs[0].id;
-      } else {
-        const [anyPub] = await conn.query(
-          'SELECT id FROM publications ORDER BY id ASC LIMIT 1'
-        );
-        if (anyPub.length) {
-          targetPublicationId = anyPub[0].id;
-        }
-      }
+    if (parsedPublicationId && !pubCandidates.length) {
+      return res.status(404).json({ message: 'Publication not found' });
     }
-
-    if (!targetPublicationId) {
+    if (!pubCandidates.length) {
       return res.status(400).json({
         message: 'publication_id is required (no publications exist yet)',
       });
     }
 
-    const [pubRows] = await conn.query(
-      'SELECT id, avatar_url FROM publications WHERE id = ? LIMIT 1',
-      [targetPublicationId]
-    );
-    if (!pubRows.length) {
-      return res.status(404).json({ message: 'Publication not found' });
-    }
+    const currentUser = userRows[0];
+    const targetPublication = pubCandidates[0];
+    const targetPublicationId = targetPublication.id;
 
     await conn.beginTransaction();
 
@@ -331,7 +320,7 @@ async function createReview(req, res, next) {
       const [newReviewer] = await conn.query(
         `INSERT INTO reviewers (publication_id, name, avatar_url)
          VALUES (?, ?, ?)`,
-        [targetPublicationId, currentUser.display_name, pubRows[0].avatar_url || null]
+        [targetPublicationId, currentUser.display_name, targetPublication.avatar_url || null]
       );
       reviewerId = newReviewer.insertId;
     }
@@ -358,33 +347,12 @@ async function createReview(req, res, next) {
 
     await conn.commit();
 
-    const [createdRows] = await pool.query(
-      `SELECT
-         m.title AS movie_title,
-         m.release_year AS movie_release_year,
-         r.name AS reviewer_name,
-         r.avatar_url AS reviewer_avatar_url,
-         p.name AS publication_name,
-         rv.score,
-         rv.review_url,
-         rv.comment,
-         u.display_name AS author_name,
-         u.role AS author_role,
-         rv.created_at,
-         rv.updated_at
-       FROM reviews rv
-       INNER JOIN movies m ON m.id = rv.movie_id
-       INNER JOIN reviewers r ON r.id = rv.reviewer_id
-       INNER JOIN publications p ON p.id = r.publication_id
-       LEFT JOIN users u ON u.id = rv.created_by
-       WHERE rv.id = ?`,
-      [insertRes.insertId]
-    );
+    const createdRow = await fetchHydratedReviewById(pool, insertRes.insertId);
+    const created = new ReviewModel(createdRow);
 
-    const created = new ReviewModel(createdRows[0]);
     return res.status(201).json({
       data: formatReviewWithoutIds({
-        ...createdRows[0],
+        ...createdRow,
         score: created.score,
         review_url: created.review_url,
         comment: created.comment,
@@ -451,31 +419,9 @@ async function updateReview(req, res, next) {
       [nextScore, nextComment, nextReviewUrl, reviewId]
     );
 
-    const [updatedRows] = await pool.query(
-      `SELECT
-         m.title AS movie_title,
-         m.release_year AS movie_release_year,
-         r.name AS reviewer_name,
-         r.avatar_url AS reviewer_avatar_url,
-         p.name AS publication_name,
-         rv.score,
-         rv.review_url,
-         rv.comment,
-         u.display_name AS author_name,
-         u.role AS author_role,
-         rv.created_at,
-         rv.updated_at
-       FROM reviews rv
-       INNER JOIN movies m ON m.id = rv.movie_id
-       INNER JOIN reviewers r ON r.id = rv.reviewer_id
-       INNER JOIN publications p ON p.id = r.publication_id
-       LEFT JOIN users u ON u.id = rv.created_by
-       WHERE rv.id = ?`,
-      [reviewId]
-    );
-
+    const updatedRow = await fetchHydratedReviewById(pool, reviewId);
     return res.status(200).json({
-      data: formatReviewWithoutIds(updatedRows[0]),
+      data: formatReviewWithoutIds(updatedRow),
     });
   } catch (error) {
     next(error);

@@ -100,3 +100,15 @@ CREATE INDEX idx_reviewers_publication_name
 
 CREATE INDEX idx_users_display_name
   ON users (display_name);
+
+CREATE INDEX idx_reviews_movie_reviewer
+  ON reviews (movie_id, reviewer_id);
+
+CREATE INDEX idx_reviews_created_id
+  ON reviews (created_at DESC, id DESC);
+
+CREATE INDEX idx_reviewers_pub_name
+  ON reviewers (publication_id, name);
+
+CREATE INDEX idx_publications_created_by_id
+  ON publications (created_by, id);
