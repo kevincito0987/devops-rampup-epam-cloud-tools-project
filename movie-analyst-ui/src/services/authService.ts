@@ -6,7 +6,7 @@ import type {
   LoginCredentials,
   UserProfile,
   RegisterPayload,
-  RegisterApiResponse
+  RegisterApiResponse,
 } from '../types/auth';
 import { apiClient } from './apiClient';
 
@@ -99,15 +99,16 @@ export const authService = {
     token?: string;
     message?: string;
   }> {
-    const cleanPayload = {
+    const cleanPayload: RegisterPayload = {
       email: payload.email.trim(),
       display_name: payload.display_name.trim(),
       password: payload.password,
+      role: payload.role,
     };
 
     try {
       const { data } = await apiClient.post<RegisterApiResponse>(
-        '/api/users/register',
+        '/api/users',
         cleanPayload
       );
 
@@ -118,7 +119,7 @@ export const authService = {
         id: rawUser?.id ?? 0,
         email: rawUser?.email ?? cleanPayload.email,
         display_name: rawUser?.display_name ?? cleanPayload.display_name,
-        role: rawUser?.role ?? 'user',
+        role: rawUser?.role ?? cleanPayload.role,
         is_active: rawUser?.is_active ?? true,
       };
 
@@ -153,7 +154,8 @@ export const authService = {
         }
         if (error.response?.status === 400) {
           throw new Error(
-            apiMessage || 'Revisa los datos ingresados (correo, nombre o contraseña).'
+            apiMessage ||
+              'Revisa los datos ingresados (correo, nombre, contraseña o rol).'
           );
         }
         throw new Error(

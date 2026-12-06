@@ -2,6 +2,7 @@ import { useState } from 'react';
 import heroImg from './assets/hero.png';
 import { useTheme } from './hooks/useTheme';
 import { LoginPage } from './pages/LoginPage';
+import { RegisterPage } from './pages/RegisterPage';
 import type { AuthSession } from './types/auth';
 import {
   FEATURED_MOVIE_PREVIEW,
@@ -38,6 +39,18 @@ function App({ onNavigate }: AppProps) {
     handleGo('dashboard');
   };
 
+  const handleRegisterSuccess = (result: {
+    session?: AuthSession;
+    email: string;
+  }) => {
+    if (result.session) {
+      setSession(result.session);
+      handleGo('dashboard');
+      return;
+    }
+    handleGo('login');
+  };
+
   return (
     <div
       className="min-h-screen flex flex-col justify-between transition-colors duration-200"
@@ -46,7 +59,7 @@ function App({ onNavigate }: AppProps) {
         color: 'var(--text-primary)',
       }}
     >
-      {/* Navbar con marca EPAM | CinemaPulse Studio, acceso a Login y switch Claro/Oscuro */}
+      {/* Navbar con marca EPAM | CinemaPulse Studio, acceso a Login/Register y switch Claro/Oscuro */}
       <header
         className="sticky top-0 z-20 w-full backdrop-blur-md border-b transition-colors duration-200"
         style={{
@@ -139,10 +152,14 @@ function App({ onNavigate }: AppProps) {
                 <button
                   type="button"
                   onClick={() => handleGo('register')}
-                  className="hidden sm:inline-flex items-center px-3.5 py-2 rounded-xl text-sm font-semibold transition active:scale-95 cursor-pointer"
+                  className="inline-flex items-center px-3.5 py-2 rounded-xl text-sm font-semibold border transition active:scale-95 cursor-pointer"
                   style={{
                     backgroundColor: 'var(--brand-primary)',
                     color: isDark ? '#090b0e' : '#ffffff',
+                    borderColor:
+                      activeView === 'register'
+                        ? 'var(--text-primary)'
+                        : 'transparent',
                   }}
                 >
                   Registrarse
@@ -172,13 +189,21 @@ function App({ onNavigate }: AppProps) {
         </div>
       </header>
 
-      {/* Si estamos en Login, renderiza LoginPage; de lo contrario, la Landing */}
+      {/* Vistas principales según activeView */}
       {activeView === 'login' ? (
         <main className="flex-1">
           <LoginPage
             onLoginSuccess={handleLoginSuccess}
             onBackToLanding={() => handleGo('landing')}
             onGoToRegister={() => handleGo('register')}
+          />
+        </main>
+      ) : activeView === 'register' ? (
+        <main className="flex-1">
+          <RegisterPage
+            onRegisterSuccess={handleRegisterSuccess}
+            onBackToLanding={() => handleGo('landing')}
+            onGoToLogin={() => handleGo('login')}
           />
         </main>
       ) : (

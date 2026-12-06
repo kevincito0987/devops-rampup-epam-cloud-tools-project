@@ -1,11 +1,16 @@
 import { useState, type FormEvent } from 'react';
-import type { RegisterValidationErrors } from '../viewModels/registerViewModel';
+import type { RegisterRole } from '../types/auth';
+import {
+  REGISTER_ROLE_OPTIONS,
+  type RegisterValidationErrors,
+} from '../viewModels/registerViewModel';
 
 interface RegisterFormViewProps {
   displayName: string;
   email: string;
   password: string;
   confirmPassword: string;
+  role: RegisterRole;
   isSubmitting: boolean;
   isDark: boolean;
   serverError: string | null;
@@ -14,6 +19,7 @@ interface RegisterFormViewProps {
   onEmailChange: (value: string) => void;
   onPasswordChange: (value: string) => void;
   onConfirmPasswordChange: (value: string) => void;
+  onRoleChange: (value: RegisterRole) => void;
   onSubmit: (e: FormEvent<HTMLFormElement>) => void;
   onBackToLanding?: () => void;
   onGoToLogin?: () => void;
@@ -24,6 +30,7 @@ export function RegisterFormView({
   email,
   password,
   confirmPassword,
+  role,
   isSubmitting,
   isDark,
   serverError,
@@ -32,6 +39,7 @@ export function RegisterFormView({
   onEmailChange,
   onPasswordChange,
   onConfirmPasswordChange,
+  onRoleChange,
   onSubmit,
   onBackToLanding,
   onGoToLogin,
@@ -64,7 +72,7 @@ export function RegisterFormView({
           Crear cuenta
         </h1>
         <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-          Registra tu perfil para explorar películas, reseñas y publicaciones.
+          Elige tu rol (Usuario o Analista) y registra tu perfil.
         </p>
       </div>
 
@@ -146,6 +154,58 @@ export function RegisterFormView({
           />
           {fieldErrors.email && (
             <p className="mt-1 text-xs text-red-400">{fieldErrors.email}</p>
+          )}
+        </div>
+
+        {/* Selección de rol: solo 'user' o 'analyst' */}
+        <div>
+          <span
+            className="block text-sm font-medium mb-1.5"
+            style={{ color: 'var(--text-primary)' }}
+          >
+            Tipo de cuenta
+          </span>
+          <div className="grid grid-cols-2 gap-2.5">
+            {REGISTER_ROLE_OPTIONS.map((option) => {
+              const selected = role === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => onRoleChange(option.value)}
+                  className="p-3 rounded-xl border text-left transition cursor-pointer"
+                  style={{
+                    backgroundColor: selected
+                      ? 'var(--bg-accent-soft)'
+                      : 'var(--bg-surface)',
+                    borderColor: selected
+                      ? 'var(--brand-primary)'
+                      : 'var(--border-subtle)',
+                  }}
+                >
+                  <div
+                    className="text-sm font-semibold"
+                    style={{
+                      color: selected
+                        ? 'var(--brand-primary)'
+                        : 'var(--text-primary)',
+                    }}
+                  >
+                    {option.label}
+                  </div>
+                  <div
+                    className="text-[11px] leading-snug mt-0.5"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    {option.hint}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+          {fieldErrors.role && (
+            <p className="mt-1 text-xs text-red-400">{fieldErrors.role}</p>
           )}
         </div>
 

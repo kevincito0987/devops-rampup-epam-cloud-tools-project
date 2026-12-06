@@ -1,5 +1,5 @@
 export type UserRole = 'user' | 'analyst' | 'admin' | string;
-
+export type RegisterRole = 'user' | 'analyst';
 export interface UserProfile {
   id: number;
   email: string;
@@ -32,6 +32,7 @@ export interface RegisterPayload {
   email: string;
   display_name: string;
   password: string;
+  role: RegisterRole;
 }
 
 export interface RegisterApiResponse {

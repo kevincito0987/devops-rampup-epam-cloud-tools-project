@@ -1,9 +1,8 @@
-// src/containers/RegisterContainer.tsx
 import { useState, type FormEvent } from 'react';
 import { RegisterFormView } from '../components/RegisterFormView';
 import { useTheme } from '../hooks/useTheme';
 import { authService } from '../services/authService';
-import type { AuthSession } from '../types/auth';
+import type { AuthSession, RegisterRole } from '../types/auth';
 import {
   hasRegisterValidationErrors,
   INITIAL_REGISTER_FORM,
@@ -34,6 +33,7 @@ export function RegisterContainer({
   const [confirmPassword, setConfirmPassword] = useState(
     INITIAL_REGISTER_FORM.confirmPassword
   );
+  const [role, setRole] = useState<RegisterRole>(INITIAL_REGISTER_FORM.role);
   const [fieldErrors, setFieldErrors] = useState<RegisterValidationErrors>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -56,6 +56,7 @@ export function RegisterContainer({
       email,
       password,
       confirmPassword,
+      role,
     });
     setFieldErrors(errors);
     if (hasRegisterValidationErrors(errors)) {
@@ -68,6 +69,7 @@ export function RegisterContainer({
         display_name: displayName,
         email,
         password,
+        role,
       });
 
       onRegisterSuccess?.({
@@ -91,6 +93,7 @@ export function RegisterContainer({
       email={email}
       password={password}
       confirmPassword={confirmPassword}
+      role={role}
       isSubmitting={isSubmitting}
       isDark={isDark}
       serverError={serverError}
@@ -110,6 +113,10 @@ export function RegisterContainer({
       onConfirmPasswordChange={(v) => {
         setConfirmPassword(v);
         clearFieldError('confirmPassword');
+      }}
+      onRoleChange={(v) => {
+        setRole(v);
+        clearFieldError('role');
       }}
       onSubmit={handleSubmit}
       onBackToLanding={onBackToLanding}
