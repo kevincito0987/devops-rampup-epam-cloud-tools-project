@@ -28,23 +28,27 @@ export function resolvePublicationIdentifier(pub: PublicationItem): string {
   return encodeURIComponent(pub.name.trim());
 }
 
+function normalizeText(value?: string | null): string {
+  return (value ?? '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
 export function isPublicationOwner(
   pub: PublicationItem,
   currentUser?: AuthenticatedUserIdentity | null
 ): boolean {
   if (!currentUser) return false;
 
-  const userEmail = (currentUser.email ?? '').trim().toLowerCase();
-  const userName = (currentUser.displayName ?? '').trim().toLowerCase();
+  const userEmail = normalizeText(currentUser.email);
+  const userName = normalizeText(currentUser.displayName);
 
-  const pubCreatorEmail = (pub.creator?.email ?? '').trim().toLowerCase();
-  const pubCreatorName = (
-    pub.creator?.display_name ??
-    pub.creator_name ??
-    ''
-  )
-    .trim()
-    .toLowerCase();
+  const pubCreatorEmail = normalizeText(pub.creator?.email);
+  const pubCreatorName = normalizeText(
+    pub.creator?.display_name ?? pub.creator_name
+  );
 
   if (userEmail && pubCreatorEmail && userEmail === pubCreatorEmail) {
     return true;

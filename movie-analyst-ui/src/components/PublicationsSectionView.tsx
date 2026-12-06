@@ -18,6 +18,7 @@ interface PublicationsSectionViewProps {
   publicationSearch: string;
   onPublicationSearchChange: (value: string) => void;
   currentUser?: AuthenticatedUserIdentity | null;
+  sessionCreatedNames?: string[];
   isDark: boolean;
   onCreatePublication: (
     payload: PublicationUpsertPayload
@@ -38,6 +39,7 @@ export function PublicationsSectionView({
   publicationSearch,
   onPublicationSearchChange,
   currentUser,
+  sessionCreatedNames = [],
   isDark,
   onCreatePublication,
   onUpdatePublication,
@@ -151,7 +153,7 @@ export function PublicationsSectionView({
             className="text-xs font-semibold uppercase tracking-wider"
             style={{ color: 'var(--brand-secondary)' }}
           >
-            Medios & Crítica · Lectura abierta · Edición/Eliminación del creador
+            Medios & Crítica
           </span>
           <h2 className="text-2xl font-bold tracking-tight">
             Publicaciones ({publications.length})
@@ -228,7 +230,9 @@ export function PublicationsSectionView({
               className="text-xs font-mono"
               style={{ color: 'var(--text-secondary)' }}
             >
-              {editingTarget ? 'PATCH /api/publications/{id}' : 'POST /api/publications'}
+              {editingTarget
+                ? 'PATCH /api/publications/{id}'
+                : 'POST /api/publications'}
             </span>
           </div>
 
@@ -394,7 +398,9 @@ export function PublicationsSectionView({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           {publications.map((pub, idx) => {
             const rowKey = `${pub.id ?? 'pub'}-${pub.name}-${idx}`;
-            const isOwner = isPublicationOwner(pub, currentUser);
+            const isOwner =
+              isPublicationOwner(pub, currentUser) ||
+              sessionCreatedNames.includes(pub.name);
             const creatorName =
               pub.creator?.display_name ??
               pub.creator_name ??

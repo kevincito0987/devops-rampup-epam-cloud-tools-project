@@ -24,6 +24,7 @@ interface DashboardViewProps {
   error: string | null;
   isDark: boolean;
   currentUser?: AuthenticatedUserIdentity | null;
+  sessionCreatedNames?: string[];
 
   // Filtros de películas
   movieSearch: string;
@@ -75,6 +76,7 @@ export function DashboardView({
   error,
   isDark,
   currentUser,
+  sessionCreatedNames = [],
   movieSearch,
   minScore,
   sortMode,
@@ -462,6 +464,7 @@ export function DashboardView({
           publicationSearch={publicationSearch}
           onPublicationSearchChange={onPublicationSearchChange}
           currentUser={currentUser}
+          sessionCreatedNames={sessionCreatedNames}
           isDark={isDark}
           onCreatePublication={onCreatePublication}
           onUpdatePublication={onUpdatePublication}

@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DashboardView } from '../components/DashboardView';
 import { useTheme } from '../hooks/useTheme';
+import { apiClient } from '../services/apiClient';
 import { catalogService } from '../services/catalogService';
 import type {
   AuthenticatedUserIdentity,
@@ -18,43 +19,53 @@ import {
   type NormalizedMovie,
 } from '../viewModels/dashboardViewModel';
 
-function resolveCurrentUserFromStorage(): AuthenticatedUserIdentity | null {
+function extractIdentityFromRecord(
+  record: Record<string, unknown>
+): AuthenticatedUserIdentity | null {
+  const nested =
+    record.user && typeof record.user === 'object'
+      ? (record.user as Record<string, unknown>)
+      : record.data && typeof record.data === 'object'
+        ? (record.data as Record<string, unknown>)
+        : null;
+
+  const source = nested ?? record;
+  const email =
+    (source.email as string | undefined) ??
+    (record.email as string | undefined) ??
+    null;
+  const displayName =
+    (source.display_name as string | undefined) ??
+    (source.displayName as string | undefined) ??
+    (source.name as string | undefined) ??
+    (source.full_name as string | undefined) ??
+    (record.display_name as string | undefined) ??
+    (record.name as string | undefined) ??
+    null;
+
+  if (email || displayName) {
+    return { email, displayName };
+  }
+  return null;
+}
+
+async function fetchAuthenticatedUserMe(): Promise<AuthenticatedUserIdentity | null> {
   try {
-    const rawUser =
-      localStorage.getItem('user') ??
-      localStorage.getItem('auth_user') ??
-      localStorage.getItem('currentUser');
-
-    if (rawUser) {
-      const parsed = JSON.parse(rawUser) as Record<string, unknown>;
-      return {
-        email:
-          (parsed.email as string | undefined) ??
-          localStorage.getItem('user_email') ??
-          null,
-        displayName:
-          (parsed.display_name as string | undefined) ??
-          (parsed.displayName as string | undefined) ??
-          (parsed.name as string | undefined) ??
-          localStorage.getItem('user_display_name') ??
-          null,
-      };
-    }
-
-    const email = localStorage.getItem('user_email');
-    const displayName = localStorage.getItem('user_display_name');
-    if (email || displayName) {
-      return { email, displayName };
+    const { data } = await apiClient.get('/api/users/me');
+    if (data && typeof data === 'object') {
+      return extractIdentityFromRecord(data as Record<string, unknown>);
     }
   } catch {
-    // Ignorar errores de acceso a localStorage
+    // Si falla o no hay sesión activa, retornar null
   }
   return null;
 }
 
 export function DashboardContainer() {
   const { isDark } = useTheme();
-  const currentUser = useMemo(() => resolveCurrentUserFromStorage(), []);
+  const [currentUser, setCurrentUser] =
+    useState<AuthenticatedUserIdentity | null>(null);
+  const [sessionCreatedNames, setSessionCreatedNames] = useState<string[]>([]);
 
   const [activeTab, setActiveTab] = useState<DashboardTab>('movies');
   const [rawMovies, setRawMovies] = useState<MovieItem[]>([]);
@@ -77,12 +88,16 @@ export function DashboardContainer() {
     setIsLoading(true);
     setError(null);
     try {
-      const [moviesData, publicationsData] = await Promise.all([
+      const [moviesData, publicationsData, meUser] = await Promise.all([
         catalogService.getMovies(),
         catalogService.getPublications(),
+        fetchAuthenticatedUserMe(),
       ]);
       setRawMovies(moviesData);
       setRawPublications(publicationsData);
+      if (meUser) {
+        setCurrentUser(meUser);
+      }
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Error cargando el dashboard.'
@@ -95,6 +110,15 @@ export function DashboardContainer() {
   useEffect(() => {
     void loadDashboardData();
   }, [loadDashboardData]);
+
+  // Refresca /api/users/me al abrir la pestaña de Publicaciones por si inició sesión o cambió de cuenta
+  useEffect(() => {
+    if (activeTab === 'publications') {
+      void fetchAuthenticatedUserMe().then((meUser) => {
+        if (meUser) setCurrentUser(meUser);
+      });
+    }
+  }, [activeTab]);
 
   const filteredMovies = useMemo(
     () => buildDashboardMovies(rawMovies, movieSearch, minScore, sortMode),
@@ -215,15 +239,29 @@ export function DashboardContainer() {
     payload: PublicationUpsertPayload
   ): Promise<PublicationItem> => {
     const created = await catalogService.createPublication(payload);
+    const meUser = currentUser ?? (await fetchAuthenticatedUserMe());
+    if (meUser) setCurrentUser(meUser);
+
+    const resolvedCreatorName =
+      created.creator?.display_name ??
+      created.creator_name ??
+      meUser?.displayName ??
+      undefined;
+    const resolvedCreatorEmail =
+      created.creator?.email ?? meUser?.email ?? undefined;
+
+    setSessionCreatedNames((prev) => [created.name, ...prev]);
+
     const enrichedCreated: PublicationItem = {
       ...created,
-      creator_name:
-        created.creator_name ?? currentUser?.displayName ?? undefined,
-      creator: created.creator ?? {
-        display_name: currentUser?.displayName ?? undefined,
-        email: currentUser?.email ?? undefined,
+      creator_name: resolvedCreatorName,
+      creator: {
+        ...created.creator,
+        display_name: resolvedCreatorName,
+        email: resolvedCreatorEmail,
       },
     };
+
     setRawPublications((prev) => [enrichedCreated, ...prev]);
     return enrichedCreated;
   };
@@ -238,6 +276,11 @@ export function DashboardContainer() {
       payload,
       true
     );
+    if (updated.name && updated.name !== originalName) {
+      setSessionCreatedNames((prev) =>
+        prev.map((n) => (n === originalName ? updated.name : n))
+      );
+    }
     setRawPublications((prev) =>
       prev.map((pub) =>
         pub.name === originalName ? { ...pub, ...updated } : pub
@@ -251,6 +294,9 @@ export function DashboardContainer() {
     publicationName: string
   ): Promise<void> => {
     await catalogService.deletePublication(identifier);
+    setSessionCreatedNames((prev) =>
+      prev.filter((n) => n !== publicationName)
+    );
     setRawPublications((prev) =>
       prev.filter((pub) => pub.name !== publicationName)
     );
@@ -267,6 +313,7 @@ export function DashboardContainer() {
       error={error}
       isDark={isDark}
       currentUser={currentUser}
+      sessionCreatedNames={sessionCreatedNames}
       movieSearch={movieSearch}
       minScore={minScore}
       sortMode={sortMode}
