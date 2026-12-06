@@ -1,4 +1,4 @@
-import type { MovieItem, PublicationItem } from '../types/catalog';
+import type { MovieItem, MovieReview, PublicationItem } from '../types/catalog';
 import type {
   DashboardTab,
   MovieSortMode,
@@ -35,6 +35,10 @@ interface DashboardViewProps {
   detailError: string | null;
   onSelectMovie: (movie: NormalizedMovie) => void;
   onCloseMovieDetail: () => void;
+  onCreateReview: (
+    movie: MovieItem,
+    input: { score: number; comment: string; reviewUrl?: string }
+  ) => Promise<MovieReview>;
   onRetry: () => void;
 }
 
@@ -60,6 +64,7 @@ export function DashboardView({
   detailError,
   onSelectMovie,
   onCloseMovieDetail,
+  onCreateReview,
   onRetry,
 }: DashboardViewProps) {
   if (isLoading) {
@@ -530,6 +535,7 @@ export function DashboardView({
         error={detailError}
         isDark={isDark}
         onClose={onCloseMovieDetail}
+        onCreateReview={onCreateReview}
       />
     </div>
   );

@@ -50,3 +50,11 @@ export interface PublicationItem {
   created_at?: string;
   updated_at?: string;
 }
+
+export interface CreateReviewPayload {
+  movie_id?: number;
+  movie_title: string;
+  score: number;
+  comment: string;
+  review_url?: string | null;
+}

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DashboardView } from '../components/DashboardView';
 import { useTheme } from '../hooks/useTheme';
 import { catalogService } from '../services/catalogService';
-import type { MovieItem, PublicationItem } from '../types/catalog';
+import type { MovieItem, MovieReview, PublicationItem } from '../types/catalog';
 import {
   buildDashboardMovies,
   buildLatestPublications,
@@ -94,6 +94,65 @@ export function DashboardContainer() {
     setDetailError(null);
   };
 
+  const handleCreateReview = async (
+    targetMovie: MovieItem,
+    input: { score: number; comment: string; reviewUrl?: string }
+  ): Promise<MovieReview> => {
+    const created = await catalogService.createReview({
+      movie_id: targetMovie.id ?? targetMovie.movie_id,
+      movie_title: targetMovie.title,
+      score: input.score,
+      comment: input.comment,
+      review_url: input.reviewUrl ?? null,
+    });
+
+    setSelectedMovie((prev) => {
+      if (!prev) return prev;
+      const nextReviews = [created, ...(prev.reviews ?? [])];
+      const avg =
+        nextReviews.length > 0
+          ? Number(
+              (
+                nextReviews.reduce((acc, r) => acc + Number(r.score || 0), 0) /
+                nextReviews.length
+              ).toFixed(1)
+            )
+          : prev.avg_score;
+
+      return {
+        ...prev,
+        avg_score: avg,
+        total_reviews: nextReviews.length,
+        reviews: nextReviews,
+      };
+    });
+
+    setRawMovies((prevMovies) =>
+      prevMovies.map((m) => {
+        const sameMovie =
+          (targetMovie.id && m.id === targetMovie.id) ||
+          m.title === targetMovie.title;
+        if (!sameMovie) return m;
+
+        const prevCount = Number(m.total_reviews ?? m.reviews_count ?? 0);
+        const prevAvg = Number(m.avg_score ?? m.average_score ?? 0);
+        const nextCount = prevCount + 1;
+        const nextAvg =
+          nextCount > 0
+            ? Number(((prevAvg * prevCount + input.score) / nextCount).toFixed(1))
+            : input.score;
+
+        return {
+          ...m,
+          avg_score: nextAvg,
+          total_reviews: nextCount,
+        };
+      })
+    );
+
+    return created;
+  };
+
   return (
     <DashboardView
       activeTab={activeTab}
@@ -117,6 +176,7 @@ export function DashboardContainer() {
       detailError={detailError}
       onSelectMovie={handleSelectMovie}
       onCloseMovieDetail={handleCloseMovieDetail}
+      onCreateReview={handleCreateReview}
       onRetry={() => void loadDashboardData()}
     />
   );

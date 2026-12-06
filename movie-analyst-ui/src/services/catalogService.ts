@@ -2,6 +2,8 @@ import { isAxiosError } from 'axios';
 import type {
   MovieItem,
   PublicationItem,
+  CreateReviewPayload,
+  MovieReview
 } from '../types/catalog';
 import { apiClient } from './apiClient';
 
@@ -68,6 +70,50 @@ export const catalogService = {
     } catch (error) {
       throw new Error(
         extractErrorMessage(error, 'No se pudieron cargar las publicaciones.')
+      );
+    }
+  },
+  async createReview(payload: CreateReviewPayload): Promise<MovieReview> {
+    const body: Record<string, unknown> = {
+      movie_title: payload.movie_title.trim(),
+      score: Number(payload.score),
+      comment: payload.comment.trim(),
+    };
+
+    if (payload.movie_id && payload.movie_id > 0) {
+      body.movie_id = payload.movie_id;
+    }
+
+    if (payload.review_url && payload.review_url.trim()) {
+      body.review_url = payload.review_url.trim();
+    }
+
+    try {
+      const { data } = await apiClient.post('/api/reviews', body);
+      const unwrap =
+        data && typeof data === 'object' && 'data' in data && data.data
+          ? (data.data as Record<string, unknown>)
+          : (data as Record<string, unknown>);
+
+      return {
+        id: Number(unwrap.id ?? Date.now()),
+        movie_id: Number(unwrap.movie_id ?? payload.movie_id ?? 0),
+        reviewer_name:
+          (unwrap.reviewer_name as string | undefined) ??
+          (unwrap.display_name as string | undefined) ??
+          'Tú',
+        score: Number(unwrap.score ?? payload.score),
+        comment: (unwrap.comment as string | undefined) ?? payload.comment.trim(),
+        review_url:
+          (unwrap.review_url as string | null | undefined) ??
+          payload.review_url ??
+          null,
+        created_at:
+          (unwrap.created_at as string | undefined) ?? new Date().toISOString(),
+      };
+    } catch (error) {
+      throw new Error(
+        extractErrorMessage(error, 'No se pudo publicar la reseña.')
       );
     }
   },
