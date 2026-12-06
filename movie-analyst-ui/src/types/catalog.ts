@@ -1,0 +1,44 @@
+export interface MovieWatchSource {
+  id: number;
+  movie_id: number;
+  source_type: string;
+  provider_name: string;
+  watch_url: string;
+}
+
+export interface MovieReview {
+  id: number;
+  movie_id: number;
+  reviewer_id?: number;
+  reviewer_name?: string;
+  user_name?: string;
+  score: number;
+  review_url?: string | null;
+  comment?: string | null;
+  created_at?: string;
+}
+
+export interface MovieItem {
+  id: number;
+  title: string;
+  release_year: number;
+  synopsis: string;
+  poster_url?: string | null;
+  average_score?: number | string | null;
+  avg_score?: number | string | null;
+  rating?: number | string | null;
+  reviews_count?: number | string | null;
+  created_at?: string;
+  watch_sources?: MovieWatchSource[];
+  reviews?: MovieReview[];
+}
+
+export interface PublicationItem {
+  id: number;
+  name: string;
+  website_url?: string | null;
+  avatar_url?: string | null;
+  created_by?: number;
+  created_at?: string;
+  updated_at?: string;
+}
