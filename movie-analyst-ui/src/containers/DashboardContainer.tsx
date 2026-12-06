@@ -3,7 +3,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DashboardView } from '../components/DashboardView';
 import { useTheme } from '../hooks/useTheme';
 import { catalogService } from '../services/catalogService';
-import type { MovieItem, MovieReview, PublicationItem } from '../types/catalog';
+import type {
+  AuthenticatedUserIdentity,
+  MovieItem,
+  MovieReview,
+  PublicationItem,
+  PublicationUpsertPayload,
+} from '../types/catalog';
 import {
   buildDashboardMovies,
   buildLatestPublications,
@@ -12,8 +18,43 @@ import {
   type NormalizedMovie,
 } from '../viewModels/dashboardViewModel';
 
+function resolveCurrentUserFromStorage(): AuthenticatedUserIdentity | null {
+  try {
+    const rawUser =
+      localStorage.getItem('user') ??
+      localStorage.getItem('auth_user') ??
+      localStorage.getItem('currentUser');
+
+    if (rawUser) {
+      const parsed = JSON.parse(rawUser) as Record<string, unknown>;
+      return {
+        email:
+          (parsed.email as string | undefined) ??
+          localStorage.getItem('user_email') ??
+          null,
+        displayName:
+          (parsed.display_name as string | undefined) ??
+          (parsed.displayName as string | undefined) ??
+          (parsed.name as string | undefined) ??
+          localStorage.getItem('user_display_name') ??
+          null,
+      };
+    }
+
+    const email = localStorage.getItem('user_email');
+    const displayName = localStorage.getItem('user_display_name');
+    if (email || displayName) {
+      return { email, displayName };
+    }
+  } catch {
+    // Ignorar errores de acceso a localStorage
+  }
+  return null;
+}
+
 export function DashboardContainer() {
   const { isDark } = useTheme();
+  const currentUser = useMemo(() => resolveCurrentUserFromStorage(), []);
 
   const [activeTab, setActiveTab] = useState<DashboardTab>('movies');
   const [rawMovies, setRawMovies] = useState<MovieItem[]>([]);
@@ -170,6 +211,51 @@ export function DashboardContainer() {
     return created;
   };
 
+  const handleCreatePublication = async (
+    payload: PublicationUpsertPayload
+  ): Promise<PublicationItem> => {
+    const created = await catalogService.createPublication(payload);
+    const enrichedCreated: PublicationItem = {
+      ...created,
+      creator_name:
+        created.creator_name ?? currentUser?.displayName ?? undefined,
+      creator: created.creator ?? {
+        display_name: currentUser?.displayName ?? undefined,
+        email: currentUser?.email ?? undefined,
+      },
+    };
+    setRawPublications((prev) => [enrichedCreated, ...prev]);
+    return enrichedCreated;
+  };
+
+  const handleUpdatePublication = async (
+    identifier: string,
+    originalName: string,
+    payload: PublicationUpsertPayload
+  ): Promise<PublicationItem> => {
+    const updated = await catalogService.updatePublication(
+      identifier,
+      payload,
+      true
+    );
+    setRawPublications((prev) =>
+      prev.map((pub) =>
+        pub.name === originalName ? { ...pub, ...updated } : pub
+      )
+    );
+    return updated;
+  };
+
+  const handleDeletePublication = async (
+    identifier: string,
+    publicationName: string
+  ): Promise<void> => {
+    await catalogService.deletePublication(identifier);
+    setRawPublications((prev) =>
+      prev.filter((pub) => pub.name !== publicationName)
+    );
+  };
+
   return (
     <DashboardView
       activeTab={activeTab}
@@ -180,6 +266,7 @@ export function DashboardContainer() {
       isLoading={isLoading}
       error={error}
       isDark={isDark}
+      currentUser={currentUser}
       movieSearch={movieSearch}
       minScore={minScore}
       sortMode={sortMode}
@@ -194,6 +281,9 @@ export function DashboardContainer() {
       onSelectMovie={handleSelectMovie}
       onCloseMovieDetail={handleCloseMovieDetail}
       onCreateReview={handleCreateReview}
+      onCreatePublication={handleCreatePublication}
+      onUpdatePublication={handleUpdatePublication}
+      onDeletePublication={handleDeletePublication}
       onRetry={() => void loadDashboardData()}
     />
   );

@@ -1,10 +1,17 @@
-import type { MovieItem, MovieReview, PublicationItem } from '../types/catalog';
+import type {
+  AuthenticatedUserIdentity,
+  MovieItem,
+  MovieReview,
+  PublicationItem,
+  PublicationUpsertPayload,
+} from '../types/catalog';
 import type {
   DashboardTab,
   MovieSortMode,
   NormalizedMovie,
 } from '../viewModels/dashboardViewModel';
 import { MovieDetailModalView } from './MovieDetailModalView';
+import { PublicationsSectionView } from './PublicationsSectionView';
 
 interface DashboardViewProps {
   activeTab: DashboardTab;
@@ -16,6 +23,7 @@ interface DashboardViewProps {
   isLoading: boolean;
   error: string | null;
   isDark: boolean;
+  currentUser?: AuthenticatedUserIdentity | null;
 
   // Filtros de películas
   movieSearch: string;
@@ -39,6 +47,21 @@ interface DashboardViewProps {
     movie: MovieItem,
     input: { score: number; comment: string; reviewUrl?: string }
   ) => Promise<MovieReview>;
+
+  // CRUD de publicaciones
+  onCreatePublication: (
+    payload: PublicationUpsertPayload
+  ) => Promise<PublicationItem>;
+  onUpdatePublication: (
+    identifier: string,
+    originalName: string,
+    payload: PublicationUpsertPayload
+  ) => Promise<PublicationItem>;
+  onDeletePublication: (
+    identifier: string,
+    publicationName: string
+  ) => Promise<void>;
+
   onRetry: () => void;
 }
 
@@ -51,6 +74,7 @@ export function DashboardView({
   isLoading,
   error,
   isDark,
+  currentUser,
   movieSearch,
   minScore,
   sortMode,
@@ -65,6 +89,9 @@ export function DashboardView({
   onSelectMovie,
   onCloseMovieDetail,
   onCreateReview,
+  onCreatePublication,
+  onUpdatePublication,
+  onDeletePublication,
   onRetry,
 }: DashboardViewProps) {
   if (isLoading) {
@@ -429,103 +456,17 @@ export function DashboardView({
           </section>
         </div>
       ) : (
-        /* CONTENIDO DE PUBLICACIONES (últimas creadas primero + filtro propio) */
-        <section className="space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-            <div>
-              <span
-                className="text-xs font-semibold uppercase tracking-wider"
-                style={{ color: 'var(--brand-secondary)' }}
-              >
-                Medios & Crítica · Más recientes primero
-              </span>
-              <h2 className="text-2xl font-bold tracking-tight">
-                Últimas publicaciones ({publications.length})
-              </h2>
-            </div>
-
-            <input
-              type="search"
-              value={publicationSearch}
-              onChange={(e) => onPublicationSearchChange(e.target.value)}
-              placeholder="Filtrar publicaciones por nombre..."
-              className="px-3.5 py-2 rounded-xl text-sm border outline-none sm:w-72"
-              style={{
-                backgroundColor: 'var(--bg-surface)',
-                color: 'var(--text-primary)',
-                borderColor: 'var(--border-subtle)',
-              }}
-            />
-          </div>
-
-          {publications.length === 0 ? (
-            <div
-              className="p-8 rounded-2xl border text-center text-sm"
-              style={{
-                backgroundColor: 'var(--bg-surface)',
-                borderColor: 'var(--border-subtle)',
-                color: 'var(--text-secondary)',
-              }}
-            >
-              No hay publicaciones que coincidan con tu búsqueda.
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {publications.map((pub, idx) => (
-                <article
-                  key={`${pub.id ?? 'pub'}-${pub.name}-${idx}`}
-                  className="p-4 rounded-2xl border flex items-center gap-4 transition-colors duration-200"
-                  style={{
-                    backgroundColor: 'var(--bg-surface)',
-                    borderColor: 'var(--border-subtle)',
-                  }}
-                >
-                  <div
-                    className="w-12 h-12 rounded-xl border overflow-hidden shrink-0 flex items-center justify-center font-bold"
-                    style={{
-                      backgroundColor: 'var(--bg-accent-soft)',
-                      borderColor: 'var(--border-subtle)',
-                      color: 'var(--brand-primary)',
-                    }}
-                  >
-                    {pub.avatar_url ? (
-                      <img
-                        src={pub.avatar_url}
-                        alt={pub.name}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      pub.name.slice(0, 2).toUpperCase()
-                    )}
-                  </div>
-
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <h3 className="text-sm font-bold truncate">{pub.name}</h3>
-                    <p
-                      className="text-xs"
-                      style={{ color: 'var(--text-secondary)' }}
-                    >
-                      {pub.created_at
-                        ? `Publicada el ${new Date(pub.created_at).toLocaleDateString('es-CO')}`
-                        : `Publicación #${idx + 1}`}
-                    </p>
-                    {pub.website_url && (
-                      <a
-                        href={pub.website_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-block text-xs font-medium hover:underline truncate max-w-full"
-                        style={{ color: 'var(--brand-primary)' }}
-                      >
-                        Visitar sitio ↗
-                      </a>
-                    )}
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-        </section>
+        /* CONTENIDO DE PUBLICACIONES (CRUD completo con validación de autoría) */
+        <PublicationsSectionView
+          publications={publications}
+          publicationSearch={publicationSearch}
+          onPublicationSearchChange={onPublicationSearchChange}
+          currentUser={currentUser}
+          isDark={isDark}
+          onCreatePublication={onCreatePublication}
+          onUpdatePublication={onUpdatePublication}
+          onDeletePublication={onDeletePublication}
+        />
       )}
 
       {/* Modal estilo Netflix para detalle, fuentes y reviews de la película */}

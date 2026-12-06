@@ -41,16 +41,36 @@ export interface MovieItem {
   reviews?: MovieReview[];
 }
 
+export interface PublicationCreator {
+  display_name?: string;
+  email?: string;
+  role?: string;
+  avatar_url?: string | null;
+}
+
 export interface PublicationItem {
   id?: number;
   name: string;
   website_url?: string | null;
   avatar_url?: string | null;
+  creator_name?: string | null;
+  creator_avatar_url?: string | null;
+  creator?: PublicationCreator | null;
   created_by?: number;
   created_at?: string;
   updated_at?: string;
 }
 
+export interface PublicationUpsertPayload {
+  name: string;
+  website_url?: string | null;
+  avatar_url?: string | null;
+}
+
+export interface AuthenticatedUserIdentity {
+  email?: string | null;
+  displayName?: string | null;
+}
 export interface CreateReviewPayload {
   movie_id?: number;
   movie_title: string;

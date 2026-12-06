@@ -3,7 +3,8 @@ import type {
   MovieItem,
   PublicationItem,
   CreateReviewPayload,
-  MovieReview
+  MovieReview,
+  PublicationUpsertPayload,
 } from '../types/catalog';
 import { apiClient } from './apiClient';
 
@@ -162,6 +163,113 @@ export const catalogService = {
         }));
     } catch {
       return [];
+    }
+  },
+  async createPublication(
+    payload: PublicationUpsertPayload
+  ): Promise<PublicationItem> {
+    const body: Record<string, unknown> = {
+      name: payload.name.trim(),
+    };
+    if (payload.website_url && payload.website_url.trim()) {
+      body.website_url = payload.website_url.trim();
+    }
+    if (payload.avatar_url && payload.avatar_url.trim()) {
+      body.avatar_url = payload.avatar_url.trim();
+    }
+
+    try {
+      const { data } = await apiClient.post('/api/publications', body);
+      const raw =
+        data && typeof data === 'object' && 'data' in data && data.data
+          ? (data.data as Record<string, unknown>)
+          : (data as Record<string, unknown>);
+
+      return {
+        id: raw.id !== undefined ? Number(raw.id) : undefined,
+        name: (raw.name as string | undefined) ?? payload.name.trim(),
+        website_url:
+          (raw.website_url as string | null | undefined) ??
+          payload.website_url ??
+          null,
+        avatar_url:
+          (raw.avatar_url as string | null | undefined) ??
+          payload.avatar_url ??
+          null,
+        creator_name: raw.creator_name as string | null | undefined,
+        creator_avatar_url: raw.creator_avatar_url as string | null | undefined,
+        creator: (raw.creator as PublicationItem['creator']) ?? null,
+        created_at:
+          (raw.created_at as string | undefined) ?? new Date().toISOString(),
+        updated_at:
+          (raw.updated_at as string | undefined) ?? new Date().toISOString(),
+      };
+    } catch (error) {
+      throw new Error(
+        extractErrorMessage(error, 'No se pudo crear la publicación.')
+      );
+    }
+  },
+
+  async updatePublication(
+    identifier: string,
+    payload: PublicationUpsertPayload,
+    partial = true
+  ): Promise<PublicationItem> {
+    const body: Record<string, unknown> = {
+      name: payload.name.trim(),
+      website_url: payload.website_url?.trim() || null,
+      avatar_url: payload.avatar_url?.trim() || null,
+    };
+
+    try {
+      const { data } = partial
+        ? await apiClient.patch(`/api/publications/${identifier}`, body)
+        : await apiClient.put(`/api/publications/${identifier}`, body);
+
+      const raw =
+        data && typeof data === 'object' && 'data' in data && data.data
+          ? (data.data as Record<string, unknown>)
+          : (data as Record<string, unknown>);
+
+      return {
+        id: raw.id !== undefined ? Number(raw.id) : undefined,
+        name: (raw.name as string | undefined) ?? payload.name.trim(),
+        website_url:
+          (raw.website_url as string | null | undefined) ??
+          payload.website_url ??
+          null,
+        avatar_url:
+          (raw.avatar_url as string | null | undefined) ??
+          payload.avatar_url ??
+          null,
+        creator_name: raw.creator_name as string | null | undefined,
+        creator_avatar_url: raw.creator_avatar_url as string | null | undefined,
+        creator: (raw.creator as PublicationItem['creator']) ?? null,
+        created_at: raw.created_at as string | undefined,
+        updated_at:
+          (raw.updated_at as string | undefined) ?? new Date().toISOString(),
+      };
+    } catch (error) {
+      throw new Error(
+        extractErrorMessage(
+          error,
+          'No se pudo actualizar la publicación (verifica que seas su creador).'
+        )
+      );
+    }
+  },
+
+  async deletePublication(identifier: string): Promise<void> {
+    try {
+      await apiClient.delete(`/api/publications/${identifier}`);
+    } catch (error) {
+      throw new Error(
+        extractErrorMessage(
+          error,
+          'No se pudo eliminar la publicación (verifica que seas su creador).'
+        )
+      );
     }
   },
 };

@@ -99,9 +99,17 @@ export function buildLatestPublications(
 
   const filtered = publications.filter((pub) => {
     if (!normalizedQuery) return true;
+    const creatorName =
+      pub.creator?.display_name ?? pub.creator_name ?? '';
+    const creatorRole = pub.creator?.role ?? '';
+    const creatorEmail = pub.creator?.email ?? '';
+
     return (
       pub.name.toLowerCase().includes(normalizedQuery) ||
-      (pub.website_url ?? '').toLowerCase().includes(normalizedQuery)
+      (pub.website_url ?? '').toLowerCase().includes(normalizedQuery) ||
+      creatorName.toLowerCase().includes(normalizedQuery) ||
+      creatorRole.toLowerCase().includes(normalizedQuery) ||
+      creatorEmail.toLowerCase().includes(normalizedQuery)
     );
   });
 
