@@ -1,6 +1,17 @@
 const { pool } = require('../config/db');
 const { MovieModel } = require('../models/movieModel');
 
+const MOVIE_BASE_COLUMNS = `
+  id,
+  title,
+  release_year,
+  synopsis,
+  poster_url,
+  created_by,
+  created_at,
+  updated_at
+`;
+
 function stripIdsFromMovie(movieObj) {
   const { id, created_by, ...safeMovie } = movieObj;
   return safeMovie;
@@ -47,10 +58,8 @@ async function listMovies(req, res, next) {
     let whereClause = '';
 
     if (cleanQuery) {
-      // Si el título en BD tiene caracteres especiales (ej. "Spider-Man: No Way Home"),
-      // buscamos tanto por coincidencia directa como por palabras clave limpias sin función LOWER() en la columna
       const tokens = cleanQuery.split(' ').filter(Boolean);
-      const tokenConditions = tokens.map(() => 'm.title LIKE ?');
+      const tokenConditions = tokens.map(() => 'title LIKE ?');
       whereClause = `WHERE (${tokenConditions.join(' AND ')})`;
       for (const token of tokens) {
         params.push(`%${token}%`);
@@ -59,29 +68,43 @@ async function listMovies(req, res, next) {
 
     const [rows] = await pool.query(
       `
+      WITH filtered_movies AS (
+        SELECT
+          id,
+          title,
+          release_year,
+          synopsis,
+          poster_url,
+          created_by,
+          created_at,
+          updated_at
+        FROM movies
+        ${whereClause}
+      ),
+      review_metrics AS (
+        SELECT
+          r.movie_id,
+          ROUND(AVG(r.score), 1) AS avg_score,
+          COUNT(*) AS total_reviews
+        FROM reviews r
+        INNER JOIN filtered_movies fm ON fm.id = r.movie_id
+        GROUP BY r.movie_id
+      )
       SELECT
-        m.id,
-        m.title,
-        m.release_year,
-        m.synopsis,
-        m.poster_url,
-        m.created_at,
-        m.updated_at,
-        ROUND(AVG(r.score), 1) AS avg_score,
-        COUNT(DISTINCT r.id) AS total_reviews
-      FROM movies m
-      LEFT JOIN reviews r ON r.movie_id = m.id
-      ${whereClause}
-      GROUP BY
-        m.id,
-        m.title,
-        m.release_year,
-        m.synopsis,
-        m.poster_url,
-        m.created_at,
-        m.updated_at
-      ORDER BY m.id ASC
-    `,
+        fm.id,
+        fm.title,
+        fm.release_year,
+        fm.synopsis,
+        fm.poster_url,
+        fm.created_by,
+        fm.created_at,
+        fm.updated_at,
+        rm.avg_score,
+        COALESCE(rm.total_reviews, 0) AS total_reviews
+      FROM filtered_movies fm
+      LEFT JOIN review_metrics rm ON rm.movie_id = fm.id
+      ORDER BY fm.id ASC
+      `,
       params
     );
 
@@ -91,7 +114,7 @@ async function listMovies(req, res, next) {
       total_reviews: Number(row.total_reviews),
     }));
 
-    res.status(200).json({
+    return res.status(200).json({
       source: 'mysql-3fn',
       filter: cleanQuery || null,
       count: data.length,
@@ -113,16 +136,10 @@ async function findMovieById(req, res, next) {
     }
 
     const [movieRows] = await pool.query(
-      `SELECT
-         id,
-         title,
-         release_year,
-         synopsis,
-         poster_url,
-         created_at,
-         updated_at
+      `SELECT ${MOVIE_BASE_COLUMNS}
        FROM movies
-       WHERE id = ?`,
+       WHERE id = ?
+       LIMIT 1`,
       [movieId]
     );
 
@@ -134,40 +151,41 @@ async function findMovieById(req, res, next) {
 
     const movie = stripIdsFromMovie(new MovieModel(movieRows[0]));
 
-    const [watchSources] = await pool.query(
-      `SELECT
-         source_type,
-         provider_name,
-         watch_url,
-         created_at,
-         updated_at
-       FROM movie_watch_sources
-       WHERE movie_id = ?
-       ORDER BY id ASC`,
-      [movieId]
-    );
+    const [[watchSources], [reviews]] = await Promise.all([
+      pool.query(
+        `SELECT
+           source_type,
+           provider_name,
+           watch_url,
+           created_at,
+           updated_at
+         FROM movie_watch_sources
+         WHERE movie_id = ?
+         ORDER BY id ASC`,
+        [movieId]
+      ),
+      pool.query(
+        `SELECT
+           r.score,
+           r.review_url,
+           r.comment,
+           r.created_at,
+           r.updated_at,
+           rv.name AS reviewer_name,
+           rv.avatar_url AS reviewer_avatar_url,
+           p.name AS publication_name,
+           p.website_url AS publication_website_url,
+           p.avatar_url AS publication_avatar_url
+         FROM reviews r
+         INNER JOIN reviewers rv ON rv.id = r.reviewer_id
+         INNER JOIN publications p ON p.id = rv.publication_id
+         WHERE r.movie_id = ?
+         ORDER BY r.id ASC`,
+        [movieId]
+      ),
+    ]);
 
-    const [reviews] = await pool.query(
-      `SELECT
-         r.score,
-         r.review_url,
-         r.comment,
-         r.created_at,
-         r.updated_at,
-         rv.name AS reviewer_name,
-         rv.avatar_url AS reviewer_avatar_url,
-         p.name AS publication_name,
-         p.website_url AS publication_website_url,
-         p.avatar_url AS publication_avatar_url
-       FROM reviews r
-       INNER JOIN reviewers rv ON rv.id = r.reviewer_id
-       INNER JOIN publications p ON p.id = rv.publication_id
-       WHERE r.movie_id = ?
-       ORDER BY r.id ASC`,
-      [movieId]
-    );
-
-    res.status(200).json({
+    return res.status(200).json({
       data: {
         ...movie,
         watch_sources: watchSources,
@@ -208,17 +226,10 @@ async function createMovie(req, res, next) {
     );
 
     const [createdRows] = await pool.query(
-      `SELECT
-         id,
-         title,
-         release_year,
-         synopsis,
-         poster_url,
-         created_by,
-         created_at,
-         updated_at
+      `SELECT ${MOVIE_BASE_COLUMNS}
        FROM movies
-       WHERE id = ?`,
+       WHERE id = ?
+       LIMIT 1`,
       [insertRes.insertId]
     );
 
@@ -291,17 +302,10 @@ async function updateMovie(req, res, next) {
     );
 
     const [updatedRows] = await pool.query(
-      `SELECT
-         id,
-         title,
-         release_year,
-         synopsis,
-         poster_url,
-         created_by,
-         created_at,
-         updated_at
+      `SELECT ${MOVIE_BASE_COLUMNS}
        FROM movies
-       WHERE id = ?`,
+       WHERE id = ?
+       LIMIT 1`,
       [movieId]
     );
 

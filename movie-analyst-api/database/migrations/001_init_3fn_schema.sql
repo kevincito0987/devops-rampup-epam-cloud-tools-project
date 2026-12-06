@@ -127,3 +127,9 @@ CREATE INDEX idx_watch_sources_movie_provider_type
 
 CREATE INDEX idx_movies_title
   ON movies (title);
+
+CREATE INDEX idx_reviews_movie_score
+  ON reviews (movie_id, score);
+
+CREATE INDEX idx_watch_sources_movie_id
+  ON movie_watch_sources (movie_id, id);
