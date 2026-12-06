@@ -27,3 +27,23 @@ export interface AuthSession {
   token: string;
   user: UserProfile;
 }
+
+export interface RegisterPayload {
+  email: string;
+  display_name: string;
+  password: string;
+}
+
+export interface RegisterApiResponse {
+  message?: string;
+  token?: string;
+  accessToken?: string;
+  user?: Partial<UserProfile> & { id: number; email: string };
+  data?: {
+    id?: number;
+    email?: string;
+    display_name?: string;
+    role?: UserRole;
+    is_active?: boolean;
+  };
+}

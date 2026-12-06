@@ -5,6 +5,8 @@ import type {
   LoginApiResponse,
   LoginCredentials,
   UserProfile,
+  RegisterPayload,
+  RegisterApiResponse
 } from '../types/auth';
 import { apiClient } from './apiClient';
 
@@ -89,6 +91,76 @@ export const authService = {
       return JSON.parse(raw) as UserProfile;
     } catch {
       return null;
+    }
+  },
+
+  async register(payload: RegisterPayload): Promise<{
+    user: UserProfile;
+    token?: string;
+    message?: string;
+  }> {
+    const cleanPayload = {
+      email: payload.email.trim(),
+      display_name: payload.display_name.trim(),
+      password: payload.password,
+    };
+
+    try {
+      const { data } = await apiClient.post<RegisterApiResponse>(
+        '/api/users/register',
+        cleanPayload
+      );
+
+      const token = data.token ?? data.accessToken;
+      const rawUser = data.user ?? data.data;
+
+      const user: UserProfile = {
+        id: rawUser?.id ?? 0,
+        email: rawUser?.email ?? cleanPayload.email,
+        display_name: rawUser?.display_name ?? cleanPayload.display_name,
+        role: rawUser?.role ?? 'user',
+        is_active: rawUser?.is_active ?? true,
+      };
+
+      if (token) {
+        localStorage.setItem(TOKEN_STORAGE_KEY, token);
+        localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+      }
+
+      return {
+        user,
+        token,
+        message: data.message,
+      };
+    } catch (error) {
+      if (isAxiosError(error)) {
+        const apiMessage =
+          (
+            error.response?.data as
+              | { message?: string; error?: string }
+              | undefined
+          )?.message ||
+          (
+            error.response?.data as
+              | { message?: string; error?: string }
+              | undefined
+          )?.error;
+
+        if (error.response?.status === 409) {
+          throw new Error(
+            apiMessage || 'Ya existe una cuenta registrada con ese correo.'
+          );
+        }
+        if (error.response?.status === 400) {
+          throw new Error(
+            apiMessage || 'Revisa los datos ingresados (correo, nombre o contraseña).'
+          );
+        }
+        throw new Error(
+          apiMessage || 'No fue posible completar el registro en el servidor.'
+        );
+      }
+      throw new Error('Ocurrió un error inesperado al registrar la cuenta.');
     }
   },
 };
