@@ -1,6 +1,22 @@
 const { pool } = require('../config/db');
 const { PublicationModel } = require('../models/publicationModel');
 
+const PUBLICATION_BASE_SELECT = `
+  SELECT
+    p.id,
+    p.name,
+    p.website_url,
+    p.avatar_url,
+    p.created_by,
+    p.created_at,
+    p.updated_at,
+    u.display_name AS creator_name,
+    u.email AS creator_email,
+    u.role AS creator_role
+  FROM publications p
+  LEFT JOIN users u ON u.id = p.created_by
+`;
+
 function parsePositiveInt(value) {
   const parsed = Number(value);
   return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
@@ -22,24 +38,72 @@ function normalizeSearchTerm(rawInput) {
     .trim();
 }
 
-function formatPublicationWithoutIds(row) {
+function formatPublicationWithoutIds(row, creatorAvatarUrl = null) {
+  const resolvedCreatorAvatar =
+    creatorAvatarUrl !== undefined
+      ? creatorAvatarUrl
+      : (row.creator_avatar_url ?? null);
+
   return {
     name: row.name,
     website_url: row.website_url,
     avatar_url: row.avatar_url,
     creator_name: row.creator_name || null,
-    creator_avatar_url: row.creator_avatar_url || null,
+    creator_avatar_url: resolvedCreatorAvatar,
     creator: row.creator_name
       ? {
           display_name: row.creator_name,
           email: row.creator_email,
           role: row.creator_role,
-          avatar_url: row.creator_avatar_url || null,
+          avatar_url: resolvedCreatorAvatar,
         }
       : null,
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
+}
+
+async function getFirstAvatarByCreatorIds(executor, creatorIds) {
+  const uniqueIds = [...new Set(creatorIds.filter((id) => Number.isInteger(id) && id > 0))];
+  const avatarMap = new Map();
+  if (!uniqueIds.length) return avatarMap;
+
+  const placeholders = uniqueIds.map(() => '?').join(',');
+  const [avatarRows] = await executor.query(
+    `SELECT created_by, avatar_url
+     FROM publications
+     WHERE created_by IN (${placeholders})
+       AND avatar_url IS NOT NULL
+     ORDER BY id ASC`,
+    uniqueIds
+  );
+
+  for (const row of avatarRows) {
+    if (!avatarMap.has(row.created_by)) {
+      avatarMap.set(row.created_by, row.avatar_url);
+    }
+  }
+
+  return avatarMap;
+}
+
+async function fetchHydratedPublicationById(executor, publicationId) {
+  const [rows] = await executor.query(
+    `${PUBLICATION_BASE_SELECT} WHERE p.id = ? LIMIT 1`,
+    [publicationId]
+  );
+  if (!rows.length) return null;
+
+  const row = rows[0];
+  const avatarMap = await getFirstAvatarByCreatorIds(
+    executor,
+    row.created_by ? [Number(row.created_by)] : []
+  );
+
+  return formatPublicationWithoutIds(
+    row,
+    row.created_by ? (avatarMap.get(Number(row.created_by)) ?? null) : null
+  );
 }
 
 // Resuelve una publicación por :id numérico o por nombre (name / publication)
@@ -57,7 +121,9 @@ async function resolveTargetPublication(conn, req) {
   }
 
   const rawName =
-    (req.params.id && !parsePositiveInt(req.params.id) ? decodeURIComponent(req.params.id) : '') ||
+    (req.params.id && !parsePositiveInt(req.params.id)
+      ? decodeURIComponent(req.params.id)
+      : '') ||
     req.query.name ||
     req.query.publication ||
     req.body.name ||
@@ -122,30 +188,23 @@ async function listPublications(req, res, next) {
     const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
 
     const [rows] = await pool.query(
-      `SELECT
-         p.name,
-         p.website_url,
-         p.avatar_url,
-         u.display_name AS creator_name,
-         u.email AS creator_email,
-         u.role AS creator_role,
-         (
-           SELECT p2.avatar_url
-           FROM publications p2
-           WHERE p2.created_by = u.id AND p2.avatar_url IS NOT NULL
-           ORDER BY p2.id ASC
-           LIMIT 1
-         ) AS creator_avatar_url,
-         p.created_at,
-         p.updated_at
-       FROM publications p
-       LEFT JOIN users u ON u.id = p.created_by
+      `${PUBLICATION_BASE_SELECT}
        ${whereClause}
        ORDER BY p.id ASC`,
       params
     );
 
-    const data = rows.map(formatPublicationWithoutIds);
+    const creatorIds = rows
+      .map((r) => (r.created_by ? Number(r.created_by) : null))
+      .filter((id) => id !== null);
+    const avatarMap = await getFirstAvatarByCreatorIds(pool, creatorIds);
+
+    const data = rows.map((row) =>
+      formatPublicationWithoutIds(
+        row,
+        row.created_by ? (avatarMap.get(Number(row.created_by)) ?? null) : null
+      )
+    );
 
     return res.status(200).json({
       filter: cleanNameFilter || null,
@@ -167,33 +226,12 @@ async function getPublicationById(req, res, next) {
       return res.status(404).json({ message: 'Publication not found' });
     }
 
-    const [rows] = await pool.query(
-      `SELECT
-         p.name,
-         p.website_url,
-         p.avatar_url,
-         u.display_name AS creator_name,
-         u.email AS creator_email,
-         u.role AS creator_role,
-         (
-           SELECT p2.avatar_url
-           FROM publications p2
-           WHERE p2.created_by = u.id AND p2.avatar_url IS NOT NULL
-           ORDER BY p2.id ASC
-           LIMIT 1
-         ) AS creator_avatar_url,
-         p.created_at,
-         p.updated_at
-       FROM publications p
-       LEFT JOIN users u ON u.id = p.created_by
-       WHERE p.id = ?
-       LIMIT 1`,
-      [publication.id]
-    );
+    const data = await fetchHydratedPublicationById(pool, publication.id);
+    if (!data) {
+      return res.status(404).json({ message: 'Publication not found' });
+    }
 
-    return res.status(200).json({
-      data: formatPublicationWithoutIds(rows[0]),
-    });
+    return res.status(200).json({ data });
   } catch (error) {
     next(error);
   }
@@ -226,23 +264,23 @@ async function createPublication(req, res, next) {
     );
 
     const [createdRows] = await pool.query(
-      `SELECT p.name, p.website_url, p.avatar_url, p.created_at, p.updated_at,
-              u.display_name AS creator_name, u.email AS creator_email, u.role AS creator_role
-       FROM publications p
-       LEFT JOIN users u ON u.id = p.created_by
-       WHERE p.id = ?`,
+      `${PUBLICATION_BASE_SELECT} WHERE p.id = ? LIMIT 1`,
       [result.insertId]
     );
 
     const created = new PublicationModel(createdRows[0]);
     return res.status(201).json({
-      data: formatPublicationWithoutIds({
-        ...created,
-        creator_name: createdRows[0].creator_name,
-        creator_email: createdRows[0].creator_email,
-        creator_role: createdRows[0].creator_role,
-        creator_avatar_url: created.avatar_url,
-      }),
+      data: formatPublicationWithoutIds(
+        {
+          ...createdRows[0],
+          name: created.name,
+          website_url: created.website_url,
+          avatar_url: created.avatar_url,
+          created_at: created.created_at,
+          updated_at: created.updated_at,
+        },
+        created.avatar_url
+      ),
     });
   } catch (error) {
     next(error);
@@ -268,7 +306,8 @@ async function updatePublication(req, res, next) {
       });
     }
 
-    const nextName = req.body.name !== undefined ? String(req.body.name).trim() : current.name;
+    const nextName =
+      req.body.name !== undefined ? String(req.body.name).trim() : current.name;
     if (!nextName) {
       return res.status(400).json({ message: 'name cannot be empty' });
     }
@@ -300,18 +339,8 @@ async function updatePublication(req, res, next) {
       [nextName, nextWebsiteUrl, nextAvatarUrl, publicationId]
     );
 
-    const [updatedRows] = await pool.query(
-      `SELECT p.name, p.website_url, p.avatar_url, p.created_at, p.updated_at,
-              u.display_name AS creator_name, u.email AS creator_email, u.role AS creator_role
-       FROM publications p
-       LEFT JOIN users u ON u.id = p.created_by
-       WHERE p.id = ?`,
-      [publicationId]
-    );
-
-    return res.status(200).json({
-      data: formatPublicationWithoutIds(updatedRows[0]),
-    });
+    const updated = await fetchHydratedPublicationById(pool, publicationId);
+    return res.status(200).json({ data: updated });
   } catch (error) {
     next(error);
   }

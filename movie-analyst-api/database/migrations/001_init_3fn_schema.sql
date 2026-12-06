@@ -112,3 +112,9 @@ CREATE INDEX idx_reviewers_pub_name
 
 CREATE INDEX idx_publications_created_by_id
   ON publications (created_by, id);
+
+CREATE INDEX idx_publications_created_by_id
+  ON publications (created_by, id);
+
+CREATE INDEX idx_publications_name
+  ON publications (name);
