@@ -91,3 +91,12 @@ CREATE INDEX idx_publications_created_by_id
 
 CREATE INDEX idx_users_active_display_name
   ON users (is_active, display_name);
+
+CREATE INDEX idx_reviews_reviewer_created
+  ON reviews (reviewer_id, created_at DESC, id DESC);
+
+CREATE INDEX idx_reviewers_publication_name
+  ON reviewers (publication_id, name);
+
+CREATE INDEX idx_users_display_name
+  ON users (display_name);

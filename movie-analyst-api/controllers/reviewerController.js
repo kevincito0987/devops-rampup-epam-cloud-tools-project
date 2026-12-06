@@ -44,24 +44,27 @@ async function attachReviewsToReviewers(reviewerRows) {
     });
   }
 
-  return reviewerRows.map((row) => ({
-    name: row.name,
-    avatar_url: row.avatar_url,
-    publication: {
-      name: row.publication_name,
-      website_url: row.publication_website_url,
-      avatar_url: row.publication_avatar_url,
-    },
-    reviews_count: (reviewsByReviewer.get(row.id) || []).length,
-    reviews: reviewsByReviewer.get(row.id) || [],
-    created_at: row.created_at,
-    updated_at: row.updated_at,
-  }));
+  return reviewerRows.map((row) => {
+    const reviewerReviews = reviewsByReviewer.get(row.id) || [];
+    return {
+      name: row.name,
+      avatar_url: row.avatar_url,
+      publication: {
+        name: row.publication_name,
+        website_url: row.publication_website_url,
+        avatar_url: row.publication_avatar_url,
+      },
+      reviews_count: reviewerReviews.length,
+      reviews: reviewerReviews,
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+    };
+  });
 }
 
 async function listReviewers(req, res, next) {
   try {
-    const nameFilter = (req.query.name || '').trim().toLowerCase();
+    const nameFilter = (req.query.name || '').trim();
     const publicationIdFilter = req.query.publication_id
       ? parsePositiveInt(req.query.publication_id)
       : null;
@@ -74,14 +77,9 @@ async function listReviewers(req, res, next) {
     const params = [];
 
     if (nameFilter) {
-      conditions.push(
-        `(LOWER(r.name) LIKE ? OR EXISTS (
-          SELECT 1 FROM users u
-          WHERE LOWER(u.display_name) LIKE ?
-            AND u.display_name = r.name
-        ))`
-      );
-      params.push(`%${nameFilter}%`, `%${nameFilter}%`);
+      const pattern = `%${nameFilter}%`;
+      conditions.push('(r.name LIKE ? OR u.display_name LIKE ?)');
+      params.push(pattern, pattern);
     }
 
     if (publicationIdFilter) {
@@ -92,7 +90,7 @@ async function listReviewers(req, res, next) {
     const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
 
     const [rows] = await pool.query(
-      `SELECT
+      `SELECT DISTINCT
          r.id,
          r.name,
          r.avatar_url,
@@ -103,6 +101,7 @@ async function listReviewers(req, res, next) {
          p.avatar_url AS publication_avatar_url
        FROM reviewers r
        INNER JOIN publications p ON p.id = r.publication_id
+       LEFT JOIN users u ON u.display_name = r.name
        ${whereClause}
        ORDER BY r.name ASC, r.id ASC`,
       params
