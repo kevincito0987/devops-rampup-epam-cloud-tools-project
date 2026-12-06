@@ -23,6 +23,8 @@ async function attachPublicationsToUsers(userRows) {
   );
 
   const pubsByUser = new Map();
+  const firstAvatarByUser = new Map();
+
   for (const pub of pubs) {
     if (!pubsByUser.has(pub.created_by)) {
       pubsByUser.set(pub.created_by, []);
@@ -32,12 +34,17 @@ async function attachPublicationsToUsers(userRows) {
       website_url: pub.website_url,
       avatar_url: pub.avatar_url,
     });
+
+    if (pub.avatar_url && !firstAvatarByUser.has(pub.created_by)) {
+      firstAvatarByUser.set(pub.created_by, pub.avatar_url);
+    }
   }
 
   return userRows.map((u) => {
     const { id, ...publicUser } = u;
     return {
       ...publicUser,
+      avatar_url: publicUser.avatar_url ?? firstAvatarByUser.get(id) ?? null,
       publications: pubsByUser.get(id) || [],
     };
   });
@@ -134,24 +141,21 @@ async function searchUsers(req, res, next) {
   try {
     const nameQuery = (req.query.name || '').trim();
 
-    const [rows] = await pool.query(
-      `SELECT
-         u.id,
-         u.display_name,
-         u.email,
-         (
-           SELECT p.avatar_url
-           FROM publications p
-           WHERE p.created_by = u.id AND p.avatar_url IS NOT NULL
-           ORDER BY p.id ASC
-           LIMIT 1
-         ) AS avatar_url
-       FROM users u
-       WHERE u.is_active = TRUE
-         AND (? = '' OR u.display_name LIKE ?)
-       ORDER BY u.display_name ASC`,
-      [nameQuery, `%${nameQuery}%`]
-    );
+    const [rows] = nameQuery
+      ? await pool.query(
+          `SELECT id, display_name, email
+           FROM users
+           WHERE is_active = TRUE
+             AND display_name LIKE ?
+           ORDER BY display_name ASC`,
+          [`%${nameQuery}%`]
+        )
+      : await pool.query(
+          `SELECT id, display_name, email
+           FROM users
+           WHERE is_active = TRUE
+           ORDER BY display_name ASC`
+        );
 
     const data = await attachPublicationsToUsers(rows);
     return res.status(200).json({

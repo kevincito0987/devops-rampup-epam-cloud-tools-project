@@ -85,3 +85,9 @@ CREATE TABLE IF NOT EXISTS reviews (
     FOREIGN KEY (created_by) REFERENCES users(id)
     ON DELETE SET NULL ON UPDATE CASCADE
 );
+
+CREATE INDEX idx_publications_created_by_id
+  ON publications (created_by, id);
+
+CREATE INDEX idx_users_active_display_name
+  ON users (is_active, display_name);
