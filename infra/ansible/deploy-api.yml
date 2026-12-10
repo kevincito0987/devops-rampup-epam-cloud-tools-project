@@ -1,5 +1,5 @@
 ---
-- name: Desplegar movie-analyst-api en EC2 API Host
+- name: Desplegar movie-analyst-api en Azure VM API Host
   hosts: api_hosts
   become: true
 
@@ -9,17 +9,23 @@
     app_dir: "/opt/movie-analyst/repo"
     api_subdir: "movie-analyst-api"
     api_port: "3030"
-    db_host: "movie-analyst-lab-mysql.cn68ei6mqei2.us-east-2.rds.amazonaws.com"
+    vm_user: "azureuser"
+
+    # Azure Database for MySQL Flexible Server (esquema 3FN)
+    db_host: "<MYSQL_FLEXIBLE_SERVER_FQDN>"
     db_port: "3306"
     db_name: "movie_analyst_3fn"
     db_user: "movie_admin"
     db_password: "{{ lookup('env', 'TF_VAR_db_password') }}"
-    s3_bucket: "movie-analyst-lab-assets-85ee15"
-    aws_region: "us-east-2"
+
+    # Azure Blob Storage para assets
+    azure_location: "eastus"
+    azure_storage_account: "<STORAGE_ACCOUNT_NAME>"
+    azure_storage_container: "movie-analyst-assets"
 
   tasks:
-    - name: Instalar dependencias base (git, curl)
-      apt:
+    - name: Instalar dependencias base (git, curl, ca-certificates)
+      ansible.builtin.apt:
         name:
           - git
           - curl
@@ -28,27 +34,56 @@
         update_cache: true
 
     - name: Verificar si Node.js esta instalado
-      command: node -v
+      ansible.builtin.command:
+        cmd: node -v
       register: node_check
       failed_when: false
       changed_when: false
 
-    - name: Instalar Node.js 20 LTS si no esta presente
-      shell: |
-        curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
-        apt-get install -y nodejs
+    - name: Descargar script de configuracion de NodeSource
+      ansible.builtin.get_url:
+        url: https://deb.nodesource.com/setup_20.x
+        dest: /tmp/nodesource_setup_20.sh
+        mode: "0755"
       when: node_check.rc != 0
 
+    - name: Instalar Node.js 20 LTS si no esta presente
+      ansible.builtin.shell:
+        cmd: |
+          set -o pipefail
+          /tmp/nodesource_setup_20.sh && apt-get install -y nodejs
+        executable: /bin/bash
+      when: node_check.rc != 0
+      changed_when: true
+
+    - name: Asegurar directorios de aplicacion con propiedad correcta
+      ansible.builtin.file:
+        path: "{{ app_dir }}"
+        state: directory
+        owner: "{{ vm_user }}"
+        group: "{{ vm_user }}"
+        mode: "0755"
+
     - name: Clonar o actualizar el repositorio desde GitHub
-      git:
+      ansible.builtin.git:
         repo: "{{ repo_url }}"
         dest: "{{ app_dir }}"
         version: "{{ repo_branch }}"
         update: true
 
+    - name: Ajustar permisos del repositorio para el usuario de servicio
+      ansible.builtin.file:
+        path: "{{ app_dir }}"
+        owner: "{{ vm_user }}"
+        group: "{{ vm_user }}"
+        mode: "0755"
+        recurse: true
+
     - name: Crear archivo .env para movie-analyst-api
-      copy:
+      ansible.builtin.copy:
         dest: "{{ app_dir }}/{{ api_subdir }}/.env"
+        owner: "{{ vm_user }}"
+        group: "{{ vm_user }}"
         mode: "0600"
         content: |
           NODE_ENV=production
@@ -58,17 +93,17 @@
           DB_NAME={{ db_name }}
           DB_USER={{ db_user }}
           DB_PASSWORD={{ db_password }}
-          USE_MOCK_DATA=true
-          AWS_REGION={{ aws_region }}
-          S3_BUCKET_NAME={{ s3_bucket }}
+          AZURE_LOCATION={{ azure_location }}
+          AZURE_STORAGE_ACCOUNT={{ azure_storage_account }}
+          AZURE_STORAGE_CONTAINER={{ azure_storage_container }}
 
     - name: Instalar dependencias de Node.js en movie-analyst-api
-      npm:
+      community.general.npm:
         path: "{{ app_dir }}/{{ api_subdir }}"
         ci: false
 
     - name: Crear servicio systemd para movie-analyst-api
-      copy:
+      ansible.builtin.copy:
         dest: /etc/systemd/system/movie-analyst-api.service
         mode: "0644"
         content: |
@@ -78,7 +113,7 @@
 
           [Service]
           Type=simple
-          User=ubuntu
+          User={{ vm_user }}
           WorkingDirectory={{ app_dir }}/{{ api_subdir }}
           EnvironmentFile={{ app_dir }}/{{ api_subdir }}/.env
           ExecStart=/usr/bin/node src/index.js
@@ -89,7 +124,7 @@
           WantedBy=multi-user.target
 
     - name: Recargar systemd y arrancar movie-analyst-api
-      systemd:
+      ansible.builtin.systemd:
         name: movie-analyst-api
         daemon_reload: true
         state: restarted
