@@ -21,6 +21,21 @@ function extractReleaseYear(releaseDate) {
   return Number.isInteger(year) && year >= 1888 && year <= 2100 ? year : null;
 }
 
+function toCinecalidadSlug(title, fallbackTitle = '') {
+  const base = String(title || fallbackTitle || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return base || 'pelicula';
+}
+
+function buildCinecalidadWatchUrl(title, originalTitle = '') {
+  const slug = toCinecalidadSlug(title || originalTitle);
+  return `https://www.cinecalidad.am/ver-pelicula/${slug}-online-gratis-en-cinecalidad/`;
+}
+
 function normalizeScore0To100(rawRating, fallbackVoteAverage = 7.5) {
   if (typeof rawRating === 'number' && !Number.isNaN(rawRating) && rawRating > 0) {
     const scaled = rawRating <= 10 ? rawRating * 10 : rawRating;
@@ -110,19 +125,74 @@ async function getOrCreateMovie(conn, { title, releaseYear, synopsis, posterUrl,
   return res.insertId;
 }
 
-async function getOrCreateWatchSource(conn, { movieId, sourceType, providerName, watchUrl, createdBy }) {
+async function getOrCreateWatchSource(conn, { movieId, sourceType, providerName, watchUrl, createdBy }, seenSourceSet) {
+  const dedupeKey = `${movieId}::${String(providerName).trim().toLowerCase()}::${String(watchUrl).trim().toLowerCase()}`;
+  if (seenSourceSet && seenSourceSet.has(dedupeKey)) return null;
+
   const [rows] = await conn.query(
     'SELECT id FROM movie_watch_sources WHERE movie_id = ? AND provider_name = ? AND watch_url = ? LIMIT 1',
     [movieId, providerName, watchUrl]
   );
-  if (rows.length > 0) return rows[0].id;
+  if (rows.length > 0) {
+    if (seenSourceSet) seenSourceSet.add(dedupeKey);
+    return rows[0].id;
+  }
 
   const [res] = await conn.query(
     `INSERT INTO movie_watch_sources (movie_id, source_type, provider_name, watch_url, created_by)
      VALUES (?, ?, ?, ?, ?)`,
     [movieId, sourceType, providerName, watchUrl, createdBy]
   );
+  if (seenSourceSet) seenSourceSet.add(dedupeKey);
   return res.insertId;
+}
+
+async function seedWatchSourcesForMovie(
+  conn,
+  { movieId, localizedTitle, originalTitle, createdBy },
+  seenSourceSet
+) {
+  const cleanOriginal = String(originalTitle || localizedTitle || '').trim();
+  const cleanLocalized = String(localizedTitle || originalTitle || '').trim();
+  const originalSlug = toCinecalidadSlug(cleanOriginal);
+  const localizedSlug = toCinecalidadSlug(cleanLocalized);
+
+  const candidates = [];
+
+  if (cleanOriginal) {
+    candidates.push({
+      providerName:
+        originalSlug !== localizedSlug
+          ? 'Cinecalidad (Título original)'
+          : 'Cinecalidad',
+      watchUrl: buildCinecalidadWatchUrl(cleanOriginal),
+    });
+  }
+
+  if (cleanLocalized && localizedSlug !== originalSlug) {
+    candidates.push({
+      providerName: 'Cinecalidad (Español)',
+      watchUrl: buildCinecalidadWatchUrl(cleanLocalized),
+    });
+  }
+
+  let createdCount = 0;
+  for (const item of candidates) {
+    const id = await getOrCreateWatchSource(
+      conn,
+      {
+        movieId,
+        sourceType: 'streaming_site',
+        providerName: item.providerName,
+        watchUrl: item.watchUrl,
+        createdBy,
+      },
+      seenSourceSet
+    );
+    if (id) createdCount += 1;
+  }
+
+  return createdCount;
 }
 
 async function getOrCreateReview(conn, { movieId, reviewerId, score, reviewUrl, comment, createdBy }, seenPairSet) {
@@ -219,6 +289,7 @@ async function runSeed() {
     const publicationCache = new Map();
     const reviewerCache = new Map();
     const movieCache = new Map();
+    const seenWatchSources = new Set();
     const seenReviewPairs = new Set();
 
     // 1. Admin
@@ -282,13 +353,16 @@ async function runSeed() {
       movieCache
     );
 
-    await getOrCreateWatchSource(conn, {
-      movieId: duneId,
-      sourceType: 'streaming_site',
-      providerName: 'CineStream Oficial',
-      watchUrl: 'https://cinestream.example.com/watch/dune-part-two',
-      createdBy: adminId,
-    });
+    await seedWatchSourcesForMovie(
+      conn,
+      {
+        movieId: duneId,
+        localizedTitle: 'Dune: Part Two',
+        originalTitle: 'Dune: Part Two',
+        createdBy: adminId,
+      },
+      seenWatchSources
+    );
 
     await getOrCreateReview(
       conn,
@@ -304,6 +378,7 @@ async function runSeed() {
     );
 
     let importedMoviesCount = 0;
+    let importedWatchSourcesCount = 0;
     let importedTmdbReviewsCount = 0;
     const seededMoviesList = [];
 
@@ -339,6 +414,18 @@ async function runSeed() {
           },
           movieCache
         );
+
+        const createdSources = await seedWatchSourcesForMovie(
+          conn,
+          {
+            movieId,
+            localizedTitle: title,
+            originalTitle: item.original_title,
+            createdBy: adminId,
+          },
+          seenWatchSources
+        );
+        importedWatchSourcesCount += createdSources;
 
         importedMoviesCount += 1;
         seededMoviesList.push({
@@ -451,7 +538,7 @@ async function runSeed() {
 
     await conn.commit();
     console.log(
-      `Seed 3FN completado: ${importedMoviesCount} películas TMDB, ${importedTmdbReviewsCount} reseñas TMDB, ${importedGuardianCount} artículos The Guardian.`
+      `Seed 3FN completado: ${importedMoviesCount} películas TMDB, ${importedWatchSourcesCount} fuentes, ${importedTmdbReviewsCount} reseñas TMDB, ${importedGuardianCount} artículos The Guardian.`
     );
   } catch (err) {
     await conn.rollback();

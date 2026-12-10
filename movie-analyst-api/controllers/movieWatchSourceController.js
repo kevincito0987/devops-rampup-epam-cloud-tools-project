@@ -38,6 +38,17 @@ function normalizeSearchTerm(rawInput) {
     .trim();
 }
 
+function extractMovieNameFromQuery(query = {}) {
+  return (
+    query.movie_title ??
+    query.movie ??
+    query.title ??
+    query.q ??
+    query.search ??
+    ''
+  );
+}
+
 function requireAdmin(req, res) {
   if (!req.user || req.user.role !== 'admin') {
     res.status(403).json({
@@ -84,7 +95,46 @@ async function fetchHydratedWatchSourceById(executor, sourceId) {
   return rows[0] || null;
 }
 
-// Resuelve una película por ID o por tokens del título usando CTE
+// Busca películas por nombre (priorizando coincidencia exacta y luego por tokens)
+async function queryMoviesByName(conn, rawMovieName) {
+  const cleanName = normalizeSearchTerm(rawMovieName);
+  if (!cleanName) return [];
+
+  const [exactRows] = await conn.query(
+    `WITH exact_matches AS (
+       SELECT id, title, release_year
+       FROM movies
+       WHERE LOWER(TRIM(title)) = LOWER(TRIM(?))
+     )
+     SELECT id, title, release_year
+     FROM exact_matches
+     ORDER BY id ASC`,
+    [rawMovieName.trim()]
+  );
+
+  if (exactRows.length > 0) {
+    return exactRows;
+  }
+
+  const tokens = cleanName.split(' ').filter(Boolean);
+  const conditions = tokens.map(() => 'title LIKE ?');
+  const params = tokens.map((t) => `%${t}%`);
+
+  const [tokenRows] = await conn.query(
+    `WITH token_matches AS (
+       SELECT id, title, release_year
+       FROM movies
+       WHERE ${conditions.join(' AND ')}
+     )
+     SELECT id, title, release_year
+     FROM token_matches
+     ORDER BY id ASC`,
+    params
+  );
+
+  return tokenRows;
+}
+
 async function resolveMovieIdFromInput(conn, { movieId, movieTitle }) {
   const parsedId = parsePositiveInt(movieId);
   if (parsedId) {
@@ -95,30 +145,11 @@ async function resolveMovieIdFromInput(conn, { movieId, movieTitle }) {
     return byId[0] || null;
   }
 
-  const cleanTitle = normalizeSearchTerm(movieTitle);
-  if (!cleanTitle) return null;
-
-  const tokens = cleanTitle.split(' ').filter(Boolean);
-  const conditions = tokens.map(() => 'title LIKE ?');
-  const params = tokens.map((t) => `%${t}%`);
-
-  const [byTitle] = await conn.query(
-    `WITH matched_movies AS (
-       SELECT id, title, release_year
-       FROM movies
-       WHERE ${conditions.join(' AND ')}
-     )
-     SELECT id, title, release_year
-     FROM matched_movies
-     ORDER BY id ASC
-     LIMIT 1`,
-    params
-  );
-
-  return byTitle[0] || null;
+  const matches = await queryMoviesByName(conn, movieTitle);
+  return matches[0] || null;
 }
 
-// Resuelve la fuente a consultar/editar/eliminar: por :id numérico o por nombre de película (y filtros opcionales)
+// Resuelve la fuente a consultar/editar/eliminar por :id numérico o por query params de nombre de película
 async function resolveTargetWatchSource(conn, req) {
   const paramOrQueryId = parsePositiveInt(req.params.id ?? req.query.id ?? req.body.id);
   if (paramOrQueryId) {
@@ -133,13 +164,12 @@ async function resolveTargetWatchSource(conn, req) {
   }
 
   const movieNameInput =
+    extractMovieNameFromQuery(req.query) ||
     (req.params.id && !parsePositiveInt(req.params.id)
       ? decodeURIComponent(req.params.id)
       : '') ||
-    req.query.movie ||
-    req.query.title ||
-    req.body.movie ||
     req.body.movie_title ||
+    req.body.movie ||
     req.body.title ||
     '';
 
@@ -149,16 +179,21 @@ async function resolveTargetWatchSource(conn, req) {
       source: null,
       error: {
         status: 400,
-        message: 'Provide a valid watch source id or movie name (movie / movie_title)',
+        message: 'Provide a valid watch source id or movie query param (movie / movie_title / title)',
       },
     };
   }
 
-  const tokens = cleanMovieName.split(' ').filter(Boolean);
-  const movieConditions = tokens.map(() => 'title LIKE ?');
-  const params = tokens.map((t) => `%${t}%`);
+  const matchedMovies = await queryMoviesByName(conn, movieNameInput);
+  if (matchedMovies.length === 0) {
+    return { source: null, error: null };
+  }
 
-  const sourceConditions = [];
+  const movieIds = matchedMovies.map((m) => m.id);
+  const placeholders = movieIds.map(() => '?').join(', ');
+  const params = [...movieIds];
+
+  const sourceConditions = [`mws.movie_id IN (${placeholders})`];
   const providerFilter = normalizeRequiredString(
     req.query.provider_name || req.body.provider_name
   );
@@ -175,21 +210,15 @@ async function resolveTargetWatchSource(conn, req) {
     params.push(`%${sourceTypeFilter}%`);
   }
 
-  const extraWhere = sourceConditions.length
-    ? `WHERE ${sourceConditions.join(' AND ')}`
-    : '';
-
   const [rows] = await conn.query(
-    `WITH candidate_movies AS (
-       SELECT id
-       FROM movies
-       WHERE ${movieConditions.join(' AND ')}
+    `WITH candidate_sources AS (
+       SELECT mws.id, mws.movie_id, mws.source_type, mws.provider_name, mws.watch_url
+       FROM movie_watch_sources mws
+       WHERE ${sourceConditions.join(' AND ')}
      )
-     SELECT mws.id, mws.movie_id, mws.source_type, mws.provider_name, mws.watch_url
-     FROM movie_watch_sources mws
-     INNER JOIN candidate_movies cm ON cm.id = mws.movie_id
-     ${extraWhere}
-     ORDER BY mws.id ASC
+     SELECT id, movie_id, source_type, provider_name, watch_url
+     FROM candidate_sources
+     ORDER BY id ASC
      LIMIT 1`,
     params
   );
@@ -200,10 +229,10 @@ async function resolveTargetWatchSource(conn, req) {
 async function listMovieWatchSources(req, res, next) {
   try {
     const movieIdFilter = req.query.movie_id ? parsePositiveInt(req.query.movie_id) : null;
-    const rawMovieFilter =
-      req.query.movie ?? req.query.title ?? req.query.search ?? req.query.q ?? '';
+    const rawMovieFilter = extractMovieNameFromQuery(req.query);
     const cleanMovieFilter = normalizeSearchTerm(rawMovieFilter);
     const sourceTypeFilter = normalizeRequiredString(req.query.source_type);
+    const providerFilter = normalizeRequiredString(req.query.provider_name);
 
     if (req.query.movie_id && !movieIdFilter) {
       return res.status(400).json({ message: 'Invalid movie_id filter' });
@@ -218,16 +247,29 @@ async function listMovieWatchSources(req, res, next) {
     }
 
     if (cleanMovieFilter) {
-      const tokens = cleanMovieFilter.split(' ').filter(Boolean);
-      for (const token of tokens) {
-        conditions.push('movie_title LIKE ?');
-        params.push(`%${token}%`);
+      const matchedMovies = await queryMoviesByName(pool, rawMovieFilter);
+      if (matchedMovies.length === 0) {
+        return res.status(200).json({
+          source: 'mysql-3fn',
+          filter: cleanMovieFilter,
+          count: 0,
+          data: [],
+        });
       }
+
+      const ids = matchedMovies.map((m) => m.id);
+      conditions.push(`movie_id IN (${ids.map(() => '?').join(', ')})`);
+      params.push(...ids);
     }
 
     if (sourceTypeFilter) {
       conditions.push('source_type LIKE ?');
       params.push(`%${sourceTypeFilter}%`);
+    }
+
+    if (providerFilter) {
+      conditions.push('provider_name LIKE ?');
+      params.push(`%${providerFilter}%`);
     }
 
     const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -301,7 +343,7 @@ async function createMovieWatchSource(req, res, next) {
 
     const resolvedMovie = await resolveMovieIdFromInput(pool, {
       movieId: movie_id,
-      movieTitle: movie_title ?? movie,
+      movieTitle: movie_title ?? movie ?? extractMovieNameFromQuery(req.query),
     });
 
     if (!resolvedMovie) {

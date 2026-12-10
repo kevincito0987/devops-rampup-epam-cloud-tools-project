@@ -8,6 +8,7 @@ import type {
   AuthenticatedUserIdentity,
   MovieItem,
   MovieReview,
+  MovieWatchSource,
   PublicationItem,
   PublicationUpsertPayload,
 } from '../types/catalog';
@@ -59,6 +60,25 @@ async function fetchAuthenticatedUserMe(): Promise<AuthenticatedUserIdentity | n
     // Si falla o no hay sesión activa, retornar null
   }
   return null;
+}
+
+async function fetchWatchSourcesFallback(
+  movieTitle: string,
+  movieId?: number | string
+): Promise<MovieWatchSource[]> {
+  try {
+    const { data } = await apiClient.get('/api/movie-watch-sources', {
+      params: { movie_title: movieTitle, movie_id: movieId },
+    });
+    if (Array.isArray(data)) return data as MovieWatchSource[];
+    if (Array.isArray(data?.data)) return data.data as MovieWatchSource[];
+    if (Array.isArray(data?.watch_sources)) {
+      return data.watch_sources as MovieWatchSource[];
+    }
+  } catch {
+    // Si no devuelve fuentes o falla, se deja vacío sin romper el detalle
+  }
+  return [];
 }
 
 export function DashboardContainer() {
@@ -140,25 +160,46 @@ export function DashboardContainer() {
     try {
       if (movie.resolvedId) {
         const fullMovie = await catalogService.getMovieById(movie.resolvedId);
-        setSelectedMovie(fullMovie);
-      } else {
-        const fetchedReviews = await catalogService.getReviewsByMovieTitle(
-          movie.title
-        );
-        if (fetchedReviews.length > 0) {
-          setSelectedMovie((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  reviews: fetchedReviews,
-                  total_reviews: Math.max(
-                    Number(prev.total_reviews ?? prev.reviews_count ?? 0),
-                    fetchedReviews.length
-                  ),
-                }
-              : prev
+        let mergedSources = fullMovie.watch_sources ?? [];
+
+        if (mergedSources.length === 0) {
+          mergedSources = await fetchWatchSourcesFallback(
+            movie.title,
+            movie.resolvedId
           );
         }
+
+        setSelectedMovie({
+          ...fullMovie,
+          watch_sources: mergedSources,
+        });
+      } else {
+        const [fetchedReviews, fallbackSources] = await Promise.all([
+          catalogService.getReviewsByMovieTitle(movie.title),
+          (movie.watch_sources ?? []).length === 0
+            ? fetchWatchSourcesFallback(movie.title)
+            : Promise.resolve(movie.watch_sources ?? []),
+        ]);
+
+        setSelectedMovie((prev) =>
+          prev
+            ? {
+                ...prev,
+                watch_sources:
+                  fallbackSources.length > 0
+                    ? fallbackSources
+                    : prev.watch_sources ?? [],
+                reviews:
+                  fetchedReviews.length > 0
+                    ? fetchedReviews
+                    : prev.reviews ?? [],
+                total_reviews: Math.max(
+                  Number(prev.total_reviews ?? prev.reviews_count ?? 0),
+                  fetchedReviews.length
+                ),
+              }
+            : prev
+        );
       }
     } catch (err) {
       setDetailError(
