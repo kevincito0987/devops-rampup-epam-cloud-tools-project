@@ -1,9 +1,9 @@
-#Imagen base ligera sobre Debian 12 Bookworm
+# Imagen base ligera sobre Debian 12 Bookworm
 FROM mcr.microsoft.com/devcontainers/base:bookworm
 
 LABEL org.opencontainers.image.title="epam-cloud-tools-dev" \
-      org.opencontainers.image.description="Entorno DevContainer con Node.js, pnpm, Terraform, Ansible y AWS CLI" \
-      org.opencontainers.image.version="1.3.0"
+      org.opencontainers.image.description="Entorno DevContainer con Node.js, pnpm, Terraform, Ansible y Azure CLI" \
+      org.opencontainers.image.version="1.4.0"
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -18,6 +18,8 @@ RUN apt-get update \
     jq \
     gnupg \
     ca-certificates \
+    apt-transport-https \
+    lsb-release \
     openssh-client \
     sshpass \
     python3 \
@@ -36,12 +38,16 @@ RUN curl -fsSL https://deb.nodesource.com/setup_lts.x | bash - \
  && apt-get clean \
  && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 
-# AWS CLI v2
-RUN ARCH=$(uname -m) \
- && curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-${ARCH}.zip" -o /tmp/awscliv2.zip \
- && unzip -q /tmp/awscliv2.zip -d /tmp \
- && /tmp/aws/install \
- && rm -rf /tmp/awscliv2.zip /tmp/aws
+# Azure CLI (repositorio oficial APT de Microsoft)
+RUN curl -sLS https://packages.microsoft.com/keys/microsoft.asc \
+  | gpg --dearmor -o /usr/share/keyrings/microsoft-archive-keyring.gpg \
+ && chmod go+r /usr/share/keyrings/microsoft-archive-keyring.gpg \
+ && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/microsoft-archive-keyring.gpg] https://packages.microsoft.com/repos/azure-cli/ $(. /etc/os-release && echo $VERSION_CODENAME) main" \
+  > /etc/apt/sources.list.d/azure-cli.list \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends azure-cli \
+ && apt-get clean \
+ && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 
 # Terraform (última versión desde el repositorio oficial APT de HashiCorp)
 RUN curl -fsSL https://apt.releases.hashicorp.com/gpg \
@@ -59,7 +65,7 @@ RUN mkdir -p \
       /home/vscode/.vscode-server \
       /home/vscode/.ssh \
       /home/vscode/.ansible \
-      /home/vscode/.aws \
+      /home/vscode/.azure \
       /home/vscode/.cache/pip \
       /home/vscode/.terraform.d/plugin-cache \
  && chmod 700 /home/vscode/.ssh \
@@ -68,6 +74,7 @@ RUN mkdir -p \
 ENV PIPX_HOME="/home/vscode/.local/share/pipx" \
     PIPX_BIN_DIR="/home/vscode/.local/bin" \
     ANSIBLE_HOME="/home/vscode/.ansible" \
+    AZURE_CONFIG_DIR="/home/vscode/.azure" \
     TF_PLUGIN_CACHE_DIR="/home/vscode/.terraform.d/plugin-cache" \
     PATH="/home/vscode/.local/bin:${PATH}"
 

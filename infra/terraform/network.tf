@@ -1,36 +1,44 @@
-data "aws_availability_zones" "available" {
-  state = "available"
+resource "azurerm_resource_group" "main" {
+  name     = "rg-${var.project_name}-${var.environment}"
+  location = var.azure_location
+  tags     = local.common_tags
 }
 
-resource "aws_vpc" "main" {
-  cidr_block           = "10.0.0.0/16"
-  enable_dns_support   = true
-  enable_dns_hostnames = true
-
-  tags = {
-    Name = "${var.project_name}-${var.environment}-vpc"
-  }
+resource "azurerm_virtual_network" "main" {
+  name                = "vnet-${var.project_name}-${var.environment}"
+  location            = azurerm_resource_group.main.location
+  resource_group_name = azurerm_resource_group.main.name
+  address_space       = var.vnet_address_space
+  tags                = local.common_tags
 }
 
-# Dos subredes privadas en distintas AZs para cumplir el requisito de aws_db_subnet_group
-resource "aws_subnet" "private_a" {
-  vpc_id            = aws_vpc.main.id
-  cidr_block        = "10.0.2.0/24"
-  availability_zone = data.aws_availability_zones.available.names[0]
-
-  tags = {
-    Name = "${var.project_name}-${var.environment}-private-a"
-    Tier = "Private"
-  }
+resource "azurerm_subnet" "public" {
+  name                 = "snet-${var.project_name}-${var.environment}-public"
+  resource_group_name  = azurerm_resource_group.main.name
+  virtual_network_name = azurerm_virtual_network.main.name
+  address_prefixes     = [var.public_subnet_cidr]
 }
 
-resource "aws_subnet" "private_b" {
-  vpc_id            = aws_vpc.main.id
-  cidr_block        = "10.0.3.0/24"
-  availability_zone = data.aws_availability_zones.available.names[1]
+resource "azurerm_subnet" "private_app" {
+  name                 = "snet-${var.project_name}-${var.environment}-private-app"
+  resource_group_name  = azurerm_resource_group.main.name
+  virtual_network_name = azurerm_virtual_network.main.name
+  address_prefixes     = [var.private_app_subnet_cidr]
+}
 
-  tags = {
-    Name = "${var.project_name}-${var.environment}-private-b"
-    Tier = "Private"
+resource "azurerm_subnet" "private_db" {
+  name                 = "snet-${var.project_name}-${var.environment}-private-db"
+  resource_group_name  = azurerm_resource_group.main.name
+  virtual_network_name = azurerm_virtual_network.main.name
+  address_prefixes     = [var.private_db_subnet_cidr]
+
+  delegation {
+    name = "mysql-flexible-delegation"
+    service_delegation {
+      name = "Microsoft.DBforMySQL/flexibleServers"
+      actions = [
+        "Microsoft.Network/virtualNetworks/subnets/join/action",
+      ]
+    }
   }
 }

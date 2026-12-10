@@ -1,10 +1,12 @@
 locals {
-  effective_rds_subnet_ids = length(var.rds_private_subnet_ids) > 0 ? var.rds_private_subnet_ids : [
-    aws_subnet.private_a.id,
-    aws_subnet.private_b.id,
-  ]
+  common_tags = {
+    Project     = var.project_name
+    Environment = var.environment
+    ManagedBy   = "Terraform"
+    BudgetTier  = "AzureForStudents-100USD"
+  }
 
-  effective_rds_sg_ids = length(var.rds_security_group_ids) > 0 ? var.rds_security_group_ids : [
-    aws_security_group.rds_mysql.id,
-  ]
+  # Storage account names must be lowercase alphanumeric and <= 24 chars
+  normalized_prefix = lower(replace("${var.project_name}${var.environment}", "/[^a-z0-9]/", ""))
+  storage_prefix    = substr(local.normalized_prefix, 0, min(14, length(local.normalized_prefix)))
 }
