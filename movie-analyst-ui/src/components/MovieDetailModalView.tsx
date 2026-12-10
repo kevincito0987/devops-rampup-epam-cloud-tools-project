@@ -27,6 +27,38 @@ function formatSourceType(sourceType?: string): string {
     .replace(/\b\w/g, (ch) => ch.toUpperCase());
 }
 
+function slugifyMovieTitle(title: string): string {
+  return title
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/['’`]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function buildCinecalidadUrl(title?: string): string | null {
+  if (!title) return null;
+  const slug = slugifyMovieTitle(title);
+  if (!slug) return null;
+  return `https://www.cinecalidad.am/ver-pelicula/${slug}/`;
+}
+
+function isCinecalidadSource(providerName?: string, watchUrl?: string): boolean {
+  const provider = (providerName || '').trim().toLowerCase();
+  const url = (watchUrl || '').trim().toLowerCase();
+  return provider.includes('cinecalidad') || url.includes('cinecalidad');
+}
+
+function isBrokenCinecalidadUrl(watchUrl?: string): boolean {
+  const url = (watchUrl || '').trim().toLowerCase();
+  if (!url) return true;
+  return (
+    url.includes('online-gratis-en-cinecalidad') ||
+    url.includes('/ver-pelicula/pelicula-online-gratis-en-cinecalidad')
+  );
+}
+
 export function MovieDetailModalView({
   movie,
   isLoading,
@@ -47,14 +79,47 @@ export function MovieDetailModalView({
 
   const watchSources = useMemo(() => {
     const raw = movie?.watch_sources ?? [];
+    const cleanCinecalidadUrl = buildCinecalidadUrl(movie?.title);
+
+    const nonCinecalidadSources = raw.filter(
+      (src) => !isCinecalidadSource(src.provider_name, src.watch_url)
+    );
+
+    const existingCinecalidad = raw.find((src) =>
+      isCinecalidadSource(src.provider_name, src.watch_url)
+    );
+
+    const normalizedSources = [...nonCinecalidadSources];
+
+    if (cleanCinecalidadUrl) {
+      normalizedSources.push({
+        ...(existingCinecalidad ?? {}),
+        provider_name: 'Cinecalidad',
+        source_type: existingCinecalidad?.source_type || 'streaming_link',
+        watch_url:
+          existingCinecalidad?.watch_url &&
+          !isBrokenCinecalidadUrl(existingCinecalidad.watch_url)
+            ? existingCinecalidad.watch_url
+            : cleanCinecalidadUrl,
+      });
+    } else if (
+      existingCinecalidad?.watch_url &&
+      !isBrokenCinecalidadUrl(existingCinecalidad.watch_url)
+    ) {
+      normalizedSources.push({
+        ...existingCinecalidad,
+        provider_name: 'Cinecalidad',
+      });
+    }
+
     const seen = new Set<string>();
-    return raw.filter((src) => {
+    return normalizedSources.filter((src) => {
       const key = `${(src.provider_name || '').trim().toLowerCase()}::${(src.watch_url || '').trim().toLowerCase()}`;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
     });
-  }, [movie?.watch_sources]);
+  }, [movie?.watch_sources, movie?.title]);
 
   if (!movie && !isLoading && !error) return null;
 
