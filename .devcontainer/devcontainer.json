@@ -35,5 +35,6 @@
     }
   },
   "forwardPorts": [3000, 3030, 3306, 5173],
-  "remoteUser": "vscode"
+  "remoteUser": "vscode",
+  "updateRemoteUserUID": false
 }

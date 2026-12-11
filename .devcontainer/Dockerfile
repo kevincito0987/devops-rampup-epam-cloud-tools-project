@@ -1,5 +1,6 @@
 # Imagen base ligera sobre Debian 12 Bookworm
-FROM mcr.microsoft.com/devcontainers/base:bookworm
+ARG BASE_IMAGE=mcr.microsoft.com/devcontainers/base:bookworm
+FROM ${BASE_IMAGE}
 
 LABEL org.opencontainers.image.title="epam-cloud-tools-dev" \
       org.opencontainers.image.description="Entorno DevContainer con Node.js, pnpm, Terraform, Ansible y Azure CLI" \
